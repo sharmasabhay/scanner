@@ -336,6 +336,46 @@ const PERMANENT_SUSHI_SKUS=new Set([
 const XMAS_SEASONAL_SKUS=new Set(['BANDANA03_XMASCREAM','BANDANA04_XMASWINE','ADVENT_001']);
 const NON_TREAT_INVENTORY_SKUS=new Set([...PERMANENT_SUSHI_SKUS,...XMAS_SEASONAL_SKUS]);
 
+// ─── Sushi finished-goods opening stock + PR allocations (07 Dec 2026) ───
+// These 9 sushi variants are standalone finished SKUs. Opening stock is the physical
+// count supplied at launch. Ambassador/PR allocations are deducted manually because
+// they do not necessarily flow through the sales tabs. Customer/order sales remain
+// live-feed deductions, so the explicit Order ID 261129K7KW3NKQ shown on the PR sheet
+// is NOT hard-deducted here (prevents double-counting if/when it appears in sales data).
+const SUSHI_OPENING_STOCK={
+  TREATS_SUSHI_006:14, // SAMON Salmon
+  TREATS_SUSHI_002:11, // MAGURO Tuna
+  TREATS_SUSHI_004:11, // EBI Prawn
+  TREATS_SUSHI_001:10, // HOTATE Scallop
+  TREATS_SUSHI_003:9,  // GYU Beef
+  TREATS_SUSHI_007:7,  // IKURA
+  TREATS_SUSHI_008:6,  // ZUWAIGANI Snow Crab Leg
+  TREATS_SUSHI_005:4,  // TAKO Octopus
+  TREATS_SUSHI_009:3   // HOKKIGAI Surf Clam
+};
+const SUSHI_PR_DROPS=[
+  {recipient:'Bambi & Pixie',items:{TREATS_SUSHI_007:1,TREATS_SUSHI_001:1,TREATS_SUSHI_005:1,TREATS_SUSHI_004:1,TREATS_SUSHI_002:1},bandanas:{BANDANA04_XMASWINE:1}},
+  {recipient:'Nala',items:{TREATS_SUSHI_006:1,TREATS_SUSHI_002:1,TREATS_SUSHI_007:1,TREATS_SUSHI_003:1,TREATS_SUSHI_004:1},bandanas:{BANDANA03_XMASCREAM:1}},
+  {recipient:'Hoji',items:{TREATS_SUSHI_006:1,TREATS_SUSHI_001:1,TREATS_SUSHI_004:1,TREATS_SUSHI_009:1,TREATS_SUSHI_008:1},bandanas:{BANDANA03_XMASCREAM:1}},
+  {recipient:'Princess Diana',items:{TREATS_SUSHI_006:1,TREATS_SUSHI_002:1,TREATS_SUSHI_001:1,TREATS_SUSHI_004:1,TREATS_SUSHI_003:1},bandanas:{BANDANA03_XMASCREAM:1}},
+  {recipient:'Dashel & Taffy',items:{TREATS_SUSHI_001:1,TREATS_SUSHI_006:1,TREATS_SUSHI_005:1,TREATS_SUSHI_007:1,TREATS_SUSHI_004:1},bandanas:{BANDANA04_XMASWINE:1}},
+  // Xiao Qian: two boxes containing all 9 variants plus ONE extra EBI = 10 sushi total.
+  {recipient:'Xiao Qian',items:{TREATS_SUSHI_001:1,TREATS_SUSHI_002:1,TREATS_SUSHI_003:1,TREATS_SUSHI_004:2,TREATS_SUSHI_005:1,TREATS_SUSHI_006:1,TREATS_SUSHI_007:1,TREATS_SUSHI_008:1,TREATS_SUSHI_009:1},bandanas:{BANDANA03_XMASCREAM:1,BANDANA04_XMASWINE:1}}
+];
+const SUSHI_REFERENCE_ORDER={orderId:'261129K7KW3NKQ',items:{TREATS_SUSHI_006:1,TREATS_SUSHI_002:1,TREATS_SUSHI_004:1,TREATS_SUSHI_001:1,TREATS_SUSHI_003:1}};
+function sushiPrDeduction(sku){
+  return SUSHI_PR_DROPS.reduce((n,d)=>n+((d.items&&d.items[sku])||0),0);
+}
+function sushiLiveSold(sku){
+  return Object.values(salesByDay[sku]||{}).reduce((a,b)=>a+(Number(b)||0),0);
+}
+function sushiCurrentStock(sku){
+  return Math.max(0,(SUSHI_OPENING_STOCK[sku]||0)-sushiPrDeduction(sku)-sushiLiveSold(sku));
+}
+function sushiBandanaPrUsage(sku){
+  return SUSHI_PR_DROPS.reduce((n,d)=>n+((d.bandanas&&d.bandanas[sku])||0),0);
+}
+
 // Advent Calendar recipe: 1 ADVENT_001 sale consumes one complete 12-slot set.
 // For gram-tracked stock families where the recipe is supplied only in pieces,
 // grams-per-piece MUST be measured before automatic deduction. Do not guess.
@@ -1366,6 +1406,21 @@ async function init(fromDate,toDate){
       const rawSku=String(row[1]).trim();
       const g=parseFloat(row[2])||0,p=parseFloat(row[3])||0;
       if(!rawSku||p===0)continue;
+
+      // Permanent sushi line: each sales-row quantity is one finished sushi piece.
+      // Do not require a grams-per-pack value and do not decompose into ingredients.
+      if(PERMANENT_SUSHI_SKUS.has(rawSku)){
+        const sku=rawSku,dk=dKey(dt),total=p;
+        if(!salesByDay[sku])salesByDay[sku]={};
+        if(!forecastSalesByDay[sku])forecastSalesByDay[sku]={};
+        if(!rawSalesByDay[sku])rawSalesByDay[sku]={};
+        salesByDay[sku][dk]=(salesByDay[sku][dk]||0)+total;
+        forecastSalesByDay[sku][dk]=(forecastSalesByDay[sku][dk]||0)+total;
+        if(!rawSalesByDay[sku][dk])rawSalesByDay[sku][dk]=[];
+        rawSalesByDay[sku][dk].push({g:1,p,raw:total,buffered:total,forecastG:1,forecastBuffered:total,buffer:0,rawSku,finishedGood:true});
+        if(!latestDate||dt>latestDate)latestDate=dt;
+        continue;
+      }
 
       // Seasonal Advent Calendar is a virtual bundle: one sale consumes its underlying
       // treat recipe. The calendar SKU itself is not a standalone treat-stock family.
@@ -4550,7 +4605,25 @@ function renderInventory(){
   if(!dataLoaded)return;
   const q=(document.getElementById('invSrch')||{}).value||'',fSrc=(document.getElementById('invSrc')||{}).value||'';
   let rows=Object.values(skuStats).filter(r=>{if(fSrc&&r.src!==fSrc)return false;if(q){const lq=q.toLowerCase();return r.sku.toLowerCase().includes(lq)||(NM[r.sku]||'').toLowerCase().includes(lq);}return true;}).sort((a,b)=>a.currentStock-b.currentStock);
-  let h='<div class="tw"><table><thead><tr><th>treat</th><th>src</th><th>buffer/pk</th><th>burn rate</th><th>closing 9 May</th><th>sold since</th><th>conf in</th><th>current stock</th><th>days left</th><th>pending arrivals</th></tr></thead><tbody>';
+
+  let sushiH='';
+  if(!fSrc){
+    const lq=q.toLowerCase();
+    const sushiRows=Object.keys(SUSHI_OPENING_STOCK).filter(sku=>!q||sku.toLowerCase().includes(lq)||(NM[sku]||'').toLowerCase().includes(lq));
+    if(sushiRows.length){
+      const openTotal=sushiRows.reduce((n,sku)=>n+(SUSHI_OPENING_STOCK[sku]||0),0);
+      const prTotal=sushiRows.reduce((n,sku)=>n+sushiPrDeduction(sku),0);
+      const liveTotal=sushiRows.reduce((n,sku)=>n+sushiLiveSold(sku),0);
+      const currentTotal=sushiRows.reduce((n,sku)=>n+sushiCurrentStock(sku),0);
+      sushiH=`<div class="sec"><div class="sec-title">Sushi finished-goods stock <span class="count">${currentTotal} pcs current</span></div><div class="tw"><table><thead><tr><th>sushi SKU</th><th>opening</th><th>PR / ambassador</th><th>live sold</th><th>current</th></tr></thead><tbody>`;
+      sushiRows.sort((a,b)=>sushiCurrentStock(a)-sushiCurrentStock(b)).forEach(sku=>{
+        sushiH+=`<tr><td><span style="font-weight:500">${nm(sku)}</span><span class="sn">${sku}</span></td><td style="font-family:var(--mono)">${fmt(SUSHI_OPENING_STOCK[sku])}</td><td class="n-dim" style="font-family:var(--mono)">-${fmt(sushiPrDeduction(sku))}</td><td class="n-dim" style="font-family:var(--mono)">-${fmt(sushiLiveSold(sku))}</td><td style="font-family:var(--mono);font-weight:600">${fmt(sushiCurrentStock(sku))}</td></tr>`;
+      });
+      sushiH+=`</tbody></table></div><div class="note">opening ${openTotal} pcs · named PR/ambassador allocations ${prTotal} pcs · live-feed sales ${liveTotal} pcs · current ${currentTotal} pcs. Xiao Qian is logged as all 9 variants + 1 extra EBI (10 sushi total). Order <strong>${SUSHI_REFERENCE_ORDER.orderId}</strong> is intentionally NOT hard-deducted here; if it is in the live sales feed it appears under “live sold”, preventing a duplicate deduction. PR bandanas logged for audit: Cream ${sushiBandanaPrUsage('BANDANA03_XMASCREAM')} · Wine ${sushiBandanaPrUsage('BANDANA04_XMASWINE')}.</div></div>`;
+    }
+  }
+
+  let h=sushiH+'<div class="tw"><table><thead><tr><th>treat</th><th>src</th><th>buffer/pk</th><th>burn rate</th><th>closing 9 May</th><th>sold since</th><th>conf in</th><th>current stock</th><th>days left</th><th>pending arrivals</th></tr></thead><tbody>';
   rows.forEach(r=>{
     const closing=STOCK[r.sku]||0,dL=r.daysTillStockout;
     const dc=dL<7?'n-red':dL<28?'n-yellow':'n-green';
