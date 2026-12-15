@@ -2839,7 +2839,9 @@ for(const sku of SUSHI_PIECES){
   LAUNCH_START[sku]='2026-12-09';
   UOM[sku]='pcs';
 }
-let sushiLead=6;
+const SUSHI_MFR_DAYS=10;
+const sushiAirDays=SUSHI_MFR_DAYS+AIR_LEAD, sushiSeaDays=SUSHI_MFR_DAYS+SEA_LEAD;
+for(const sku of SUSHI_PIECES) EXTRA_LEAD.add(sku);
 function sushiPlan(sku){
   const sales=salesByDay[sku]||{};
   const launch=launchBurnRate(sku,sales);
@@ -2850,10 +2852,14 @@ function sushiPlan(sku){
   const current=sushiCurrentStock(sku);
   const inbound=[...seaOrders,...airOrders].filter(o=>o.sku===sku&&!o.received&&o.qty);
   const cover=weekly?current/weekly:Infinity;
-  const due=cover<=sushiLead+SAFETY_WKS;
-  const risk=all>0&&current/all<=sushiLead+SAFETY_WKS;
-  const label=inbound.length?'Check inbound':due?'Reorder':risk?'Watch spike':weekly?'Monitor':'Low data';
-  return {sku,weekly,all,cover,current,label,due,launch,days:br.launchEligibleDays,qty:inbound.reduce((n,o)=>n+o.qty,0)};
+  function signal(days){
+    const trigger=days/7+SAFETY_WKS;
+    if(inbound.length)return 'Check inbound';
+    if(cover<=trigger)return 'Reorder';
+    if(all>0&&current/all<=trigger)return 'Watch spike';
+    return weekly?'Monitor':'Low data';
+  }
+  return {sku,weekly,all,cover,current,air:signal(sushiAirDays),sea:signal(sushiSeaDays),launch,days:br.launchEligibleDays,qty:inbound.reduce((n,o)=>n+o.qty,0)};
 }
 function sushiPanel(){
  const from=document.getElementById('rangeFrom')?.value;
@@ -2861,11 +2867,12 @@ function sushiPanel(){
   return '<div class="panel">Sushi · Incomplete data. Load sales from 9 Dec 2026 or earlier and check all nine initial receipts before planning.</div>';
  const plans=SUSHI_PIECES.map(sushiPlan).sort((a,b)=>a.cover-b.cover);
  const fmtW=n=>Number.isFinite(n)?n.toFixed(1):'—';
- return `<div class="sec"><div class="sec-title">Sushi · finished goods <span class="count">${plans.filter(p=>p.label==='Reorder').length} to reorder</span></div>
+ return `<div class="sec"><div class="sec-title">Sushi · finished goods <span class="count">Air ${plans.filter(p=>p.air==='Reorder').length} · Sea ${plans.filter(p=>p.sea==='Reorder').length} to reorder</span></div>
  <div class="note">Sales through ${fmtDDMMYYYY(latestDate)} · Launch from 9 Dec 2026 · ${plans[0].launch?plans[0].days+' regular selling days for '+nm(plans[0].sku):'Monthly piece model'}<br>
- <label>Lead time in weeks <input style="width:72px" type="number" min="0" max="52" step="0.5" value="${sushiLead}" onchange="if(this.value!==''&&this.checkValidity()){sushiLead=Number(this.value);renderOrders()}else this.value=sushiLead"></label> + ${SAFETY_WKS} weeks safety · 6 weeks assumed until confirmed</div>
- <div class="tw"><table><thead><tr><th>Flavour</th><th>Sold</th><th>Left</th><th>Forecast / wk</th><th>Incl. promos / wk</th><th>Cover (wk)</th><th>Action</th></tr></thead><tbody>
- ${plans.map(p=>`<tr><td>${nm(p.sku)}<span class="sn">${p.sku}</span></td><td>${sushiLiveSold(p.sku)}</td><td>${p.current}</td><td>${fmtW(p.weekly)}</td><td>${fmtW(p.all)}</td><td>${fmtW(p.cover)}</td><td style="color:var(--${p.due?'red':p.label==='Watch spike'?'orange':'text'})">${p.label}${p.qty?' · '+p.qty+' pending':''}</td></tr>`).join('')}
+ Manufacturing ${SUSHI_MFR_DAYS} days · Air +${AIR_LEAD} days (${sushiAirDays} total) · Sea +${SEA_LEAD} days (${sushiSeaDays} total) · Safety ${SAFETY_WKS} weeks<br>
+ Compare routes for the same stock. Choose one route per replenishment. If ordered today, estimated arrival by air ${fmtDDMMYYYY(addDays(today(),sushiAirDays))} or by sea ${fmtDDMMYYYY(addDays(today(),sushiSeaDays))}.</div>
+ <div class="tw"><table><thead><tr><th>Flavour</th><th>Sold</th><th>Left</th><th>Forecast / wk</th><th>Incl. promos / wk</th><th>Cover (wk)</th><th>Air · ${(sushiAirDays/7+SAFETY_WKS).toFixed(2)} wk</th><th>Sea · ${(sushiSeaDays/7+SAFETY_WKS).toFixed(2)} wk</th></tr></thead><tbody>
+ ${plans.map(p=>`<tr><td>${nm(p.sku)}<span class="sn">${p.sku}</span></td><td>${sushiLiveSold(p.sku)}</td><td>${p.current}</td><td>${fmtW(p.weekly)}</td><td>${fmtW(p.all)}</td><td>${fmtW(p.cover)}</td>${[p.air,p.sea].map(label=>`<td style="color:var(--${label==='Reorder'?'red':label==='Watch spike'?'orange':'text'})">${label}${p.qty?' · '+p.qty+' pending':''}</td>`).join('')}</tr>`).join('')}
  </tbody></table></div><div class="note">Reorder when forecast cover reaches lead time plus safety. Watch spike means the faster pace including promotions would trigger a reorder. A dash means insufficient data. Regular demand excludes promotions, Sundays and recorded stockouts. Launch uplift starts after 4 regular days. Review pending orders separately. No purchase is placed here.</div></div>`;
 }
 function renderOrders(){
