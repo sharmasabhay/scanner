@@ -2842,9 +2842,10 @@ for(const sku of SUSHI_PIECES){
 const SUSHI_MFR_DAYS=10;
 const sushiAirDays=SUSHI_MFR_DAYS+AIR_LEAD, sushiSeaDays=SUSHI_MFR_DAYS+SEA_LEAD;
 for(const sku of SUSHI_PIECES) EXTRA_LEAD.add(sku);
-let sushiGift=30;
+// Sushi only: default post-festive rate is 50% of December organic demand.
+let sushiJanPct=50;
 function sushiPlan(sku){
- const sales=salesByDay[sku]||{},factor=1+sushiGift/100;
+ const sales=salesByDay[sku]||{},factor=100/sushiJanPct;
  // Remove the December premium from history before reapplying it by forecast date.
  const normal=Object.fromEntries(Object.entries(sales).map(([key,v])=>[key,v/(key.slice(5,7)==='12'?factor:1)]));
  const launch=launchBurnRate(sku,normal),br=launch||pieceBurnRate(sku,normal);
@@ -2886,11 +2887,11 @@ function sushiPanel(){
  <div class="panel" style="display:flex;gap:24px;flex-wrap:wrap;align-items:center">
  <div>Air · ${fmtDDMMYYYY(addDays(today(),sushiAirDays))}<br><strong style="font-size:21px;color:var(--orange)">${sum('air')} pcs</strong></div>
  <div>Sea · ${fmtDDMMYYYY(addDays(today(),sushiSeaDays))}<br><strong style="font-size:21px;color:var(--blue)">${sum('sea')} pcs</strong></div>
- <label>December gifting uplift (%) <input type="number" min="0" max="300" step="1" style="width:75px" value="${sushiGift}" onchange="if(this.value!==''&&this.checkValidity()){sushiGift=Number(this.value);renderOrders()}else this.value=sushiGift"></label>
+ <label>Post-festive demand (% of December) <input type="number" min="1" max="100" step="1" style="width:75px" value="${sushiJanPct}" onchange="if(this.value!==''&&this.checkValidity()){sushiJanPct=Number(this.value);renderOrders()}else this.value=sushiJanPct"></label>
  </div>
- <div class="note">Sales through ${fmtDDMMYYYY(latestDate)} · ${plans[0].days!=null?plans[0].days+' regular selling days for '+nm(plans[0].sku):'Monthly piece model'} · 30% is a planning assumption. Set 0 for no seasonal change. ${daysBetween(latestDate,today())>1?'Sales may be stale. Refresh before ordering.':''}<br>
- December sales already include gifting. We divide December demand by ${(1+sushiGift/100).toFixed(2)} to estimate normal demand and apply the premium only in December. Promo sales inform risk only.</div>
- <div class="tw"><table><thead><tr><th>Flavour</th><th>Left</th><th>Dec / wk</th><th>Normal / wk</th><th>Incl. promos / wk</th><th>Air pcs</th><th>Sea pcs</th><th>Total pcs</th><th>Timing</th></tr></thead><tbody>
+ <div class="note">Sales through ${fmtDDMMYYYY(latestDate)} · ${plans[0].days!=null?plans[0].days+' regular selling days for '+nm(plans[0].sku):'Monthly piece model'} · 50% is the default conservative planning assumption, not an established trend. Set 100 for no seasonal reduction. ${daysBetween(latestDate,today())>1?'Sales may be stale. Refresh before ordering.':''}<br>
+ December sales already include launch excitement and gifting. We use ${sushiJanPct}% of December non-promotional demand for January onward, while retaining the December rate for projected depletion before year-end. Actual non-December sales are not discounted. Promo sales inform risk only. Review the assumption against January sales before committing further orders. This setting applies only to sushi.</div>
+ <div class="tw"><table><thead><tr><th>Flavour</th><th>Left</th><th>Dec / wk</th><th>Post-festive / wk</th><th>Incl. promos / wk</th><th>Air pcs</th><th>Sea pcs</th><th>Total pcs</th><th>Timing</th></tr></thead><tbody>
  ${plans.map(p=>`<tr><td>${nm(p.sku)}<span class="sn">${p.sku}</span></td><td>${p.current}</td><td>${f(p.dec)}</td><td>${f(p.weekly)}</td><td>${f(p.all)}</td><td style="color:var(--orange)">${p.air??'—'}</td><td style="color:var(--blue)">${p.sea??'—'}</td><td><strong>${p.total??'—'}</strong></td><td style="color:var(--${p.gap?'red':p.review?'orange':'text'})">${p.note}</td></tr>`).join('')}
  <tr><td colspan="5">Suggested order · excludes rows awaiting review</td><td>${sum('air')}</td><td>${sum('sea')}</td><td><strong>${sum('total')}</strong></td><td></td></tr></tbody></table></div>
  <div class="note">One combined order, split by shipping method. Manufacturing takes ${SUSHI_MFR_DAYS} days plus ${AIR_LEAD} days by air or ${SEA_LEAD} days by sea. Reorder when stock falls below demand through sea arrival plus ${SAFETY_WKS} weeks of safety. Air covers the gap until sea arrives. Sea restores ${CHINA_WKS} weeks of cover after arrival. Shortages before air arrival are shown separately and assumed to be lost sales. Pending orders and flavours without a regular sales rate need review. No purchase is placed.</div></div>`;
