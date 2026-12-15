@@ -1833,6 +1833,10 @@ function matureHistoryStatus(sku,dayData,start){
 // launch. If that doesn't exist, use the first later stocktake and measure only from that
 // anchor onward. This lets an in-launch stocktake become a clean restart point.
 function launchStockReference(sku,start){
+  if(SUSHI_PIECES.includes(sku)){
+    const qty=SUSHI_OPENING_STOCK[sku]-sushiPrDeduction(sku)+rcvLogs.filter(r=>r.sku===sku&&dKey(new Date(r.time))<='2026-12-11').reduce((a,r)=>a+Number(r.qty),0);
+    return qty>0?{qty,anchorDate:dKey(start),measureFrom:start}:null;
+  }
   const sts=stocktakes.filter(st=>st.sku===sku&&st.qty!=null).sort((a,b)=>a.time-b.time);
   if(!sts.length)return null;
   const stTs=start.getTime();
@@ -1846,7 +1850,7 @@ function launchStockReference(sku,start){
 
 function launchBurnRate(sku,dayData){
   if(!NEW_LISTING_SKUS.has(sku))return null;
-  const t=today();
+  const t=SUSHI_PIECES.includes(sku)&&latestDate&&latestDate<today()?latestDate:today();
   const launchDate=LAUNCH_START[sku]||DEFAULT_NEW_LISTING_LAUNCH;
   const start=new Date(launchDate);
   start.setHours(0,0,0,0);
@@ -2828,6 +2832,42 @@ function overdueInboundTag(sku){
   return `<span title="${tip}" style="font-size:9px;color:var(--orange);border:1px solid var(--orange);padding:1px 5px;border-radius:2px;margin-left:4px;cursor:help">⏰ inbound overdue ${dL}d</span>`;
 }
 
+// Standalone finished goods. Keep separate from ingredient demand and supplier routes.
+const SUSHI_PIECES=Object.keys(SUSHI_OPENING_STOCK);
+for(const sku of SUSHI_PIECES){
+  NEW_LISTING_SKUS.add(sku);
+  LAUNCH_START[sku]='2026-12-09';
+  UOM[sku]='pcs';
+}
+let sushiLead=6;
+function sushiPlan(sku){
+  const sales=salesByDay[sku]||{};
+  const launch=launchBurnRate(sku,sales);
+  const br=launch||pieceBurnRate(sku,sales);
+  const trend=launch?gatedLaunchTraj(br):gatedPieceTraj(br);
+  const weekly=6*br.base*(1+Math.max(0,trend.pct||0)/100);
+  const all=launch?6*(br.launchAllInDaily||0):null;
+  const current=sushiCurrentStock(sku);
+  const inbound=[...seaOrders,...airOrders].filter(o=>o.sku===sku&&!o.received&&o.qty);
+  const cover=weekly?current/weekly:Infinity;
+  const due=cover<=sushiLead+SAFETY_WKS;
+  const risk=all>0&&current/all<=sushiLead+SAFETY_WKS;
+  const label=inbound.length?'Check inbound':due?'Reorder':risk?'Watch spike':weekly?'Monitor':'Low data';
+  return {sku,weekly,all,cover,current,label,due,launch,days:br.launchEligibleDays,qty:inbound.reduce((n,o)=>n+o.qty,0)};
+}
+function sushiPanel(){
+ const from=document.getElementById('rangeFrom')?.value;
+ if(!latestDate||dKey(latestDate)<'2026-12-09'||(from&&from>'2026-12-09')||!SUSHI_PIECES.some(k=>sushiLiveSold(k)>0)||SUSHI_PIECES.some(k=>!sushiReceived(k)))
+  return '<div class="panel">Sushi · Incomplete data. Load sales from 9 Dec 2026 or earlier and check all nine initial receipts before planning.</div>';
+ const plans=SUSHI_PIECES.map(sushiPlan).sort((a,b)=>a.cover-b.cover);
+ const fmtW=n=>Number.isFinite(n)?n.toFixed(1):'—';
+ return `<div class="sec"><div class="sec-title">Sushi · finished goods <span class="count">${plans.filter(p=>p.label==='Reorder').length} to reorder</span></div>
+ <div class="note">Sales through ${fmtDDMMYYYY(latestDate)} · Launch from 9 Dec 2026 · ${plans[0].launch?plans[0].days+' regular selling days for '+nm(plans[0].sku):'Monthly piece model'}<br>
+ <label>Lead time in weeks <input style="width:72px" type="number" min="0" max="52" step="0.5" value="${sushiLead}" onchange="if(this.value!==''&&this.checkValidity()){sushiLead=Number(this.value);renderOrders()}else this.value=sushiLead"></label> + ${SAFETY_WKS} weeks safety · 6 weeks assumed until confirmed</div>
+ <div class="tw"><table><thead><tr><th>Flavour</th><th>Sold</th><th>Left</th><th>Forecast / wk</th><th>Incl. promos / wk</th><th>Cover (wk)</th><th>Action</th></tr></thead><tbody>
+ ${plans.map(p=>`<tr><td>${nm(p.sku)}<span class="sn">${p.sku}</span></td><td>${sushiLiveSold(p.sku)}</td><td>${p.current}</td><td>${fmtW(p.weekly)}</td><td>${fmtW(p.all)}</td><td>${fmtW(p.cover)}</td><td style="color:var(--${p.due?'red':p.label==='Watch spike'?'orange':'text'})">${p.label}${p.qty?' · '+p.qty+' pending':''}</td></tr>`).join('')}
+ </tbody></table></div><div class="note">Reorder when forecast cover reaches lead time plus safety. Watch spike means the faster pace including promotions would trigger a reorder. A dash means insufficient data. Regular demand excludes promotions, Sundays and recorded stockouts. Launch uplift starts after 4 regular days. Review pending orders separately. No purchase is placed here.</div></div>`;
+}
 function renderOrders(){
   if(!dataLoaded)return;
   const china=Object.values(skuStats).filter(s=>s.src==='CHINA'&&s.orderDecision);
@@ -3218,7 +3258,7 @@ function renderOrders(){
   if(!airNow.length&&!seaNow.length&&!seaSoon.length&&!seaOk.length){
     h='<div class="empty">no china SKUs detected</div>';
   }
-  document.getElementById('ordersContent').innerHTML=h;
+  document.getElementById('ordersContent').innerHTML=sushiPanel()+h;
 }
 
 function renderOrderTable(title,rows,color,collapsed){
