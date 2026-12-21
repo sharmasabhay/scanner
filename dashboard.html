@@ -2847,59 +2847,256 @@ const sushiAirDays=SUSHI_MFR_DAYS+AIR_LEAD, sushiSeaDays=SUSHI_MFR_DAYS+SEA_LEAD
 for(const sku of SUSHI_PIECES) EXTRA_LEAD.add(sku);
 // Sushi only: default post-festive rate is 50% of December organic demand.
 let sushiJanPct=50;
-function sushiPlan(sku){
- const sales=salesByDay[sku]||{},factor=100/sushiJanPct;
- // Remove the December premium from history before reapplying it by forecast date.
- const normal=Object.fromEntries(Object.entries(sales).map(([key,v])=>[key,v/(key.slice(5,7)==='12'?factor:1)]));
- const launch=launchBurnRate(sku,normal),br=launch||pieceBurnRate(sku,normal);
- const trend=launch?gatedLaunchTraj(br):gatedPieceTraj(br);
- const rate=br.base*(1+Math.max(0,trend.pct||0)/100);
- const current=sushiCurrentStock(sku), t=today();
- const pendingSea=seaOrders.filter(o=>o.sku===sku&&!o.received&&o.qty>0);
- const pendingAir=airOrders.filter(o=>o.sku===sku&&!o.received&&o.qty>0);
- const orderedSea=pendingSea.reduce((n,o)=>n+Number(o.qty),0), orderedAir=pendingAir.reduce((n,o)=>n+Number(o.qty),0);
- const pendingQty=orderedSea+orderedAir;
- const airDate=addDays(t,sushiAirDays),seaDate=addDays(t,sushiSeaDays);
- const first=latestDate&&latestDate<t?addDays(latestDate,1):addDays(t,1);
- const demand=d=>d.getDay()===0?0:rate*(d.getMonth()===11?factor:1);
- function until(start,end){
-  let n=0;
-  for(let d=new Date(start);d<end;d=addDays(d,1))n+=demand(d);
-  return n;
- }
- const ceil=n=>Math.max(0,Math.ceil(n-1e-8));
- const beforeAir=until(first,airDate),bridge=until(airDate,seaDate);
- const left=Math.max(0,current-beforeAir);
- const gap=ceil(beforeAir-current);
- const target=until(seaDate,addDays(seaDate,7*CHINA_WKS));
- const due=current<=beforeAir+bridge+until(seaDate,addDays(seaDate,Math.ceil(7*SAFETY_WKS)));
- const air=due&&rate>0?ceil(bridge-left):0;
- const sea=due&&rate>0?ceil(target-Math.max(0,left+air-bridge)):0;
- const all=launch?launchBurnRate(sku,sales).launchAllInDaily*6:null;
- const review=pendingQty>0||!rate;
- return {sku,current,weekly:rate*6,dec:rate*6*factor,days:br.launchEligibleDays,all,review,pendingQty,orderedAir,orderedSea,
-  gap,air:review?null:air,sea:review?null:sea,total:review?null:air+sea,
-  note:pendingQty?pendingQty+' ordered · review after dispatch':!rate?'Promo sales only · review':gap?gap+' short before air':air?'Air + sea':sea?'Sea only':all&&all*(sushiSeaDays/7+SAFETY_WKS)>current?'Watch spike':'Monitor'};
+// 21 Dec 2026: independent full-range and constrained-availability forecasts.
+// The sales source already expands preset sets into finished sushi and box rows.
+// The bundle recipes here are ONLY for availability/rate estimates, never deductions.
+const SUSHI_MIX_START='2026-12-09';
+const SUSHI_FIRST_OOS='2026-12-17';
+const SUSHI_CONFIRMED_OOS={
+  TREATS_SUSHI_008:'2026-12-17', // Snow Crab Leg
+  TREATS_SUSHI_009:'2026-12-19'  // Surf Clam
+};
+const SUSHI_REFERENCE_DAYS=['2026-12-09','2026-12-10','2026-12-11','2026-12-12','2026-12-14','2026-12-15','2026-12-16'];
+const SUSHI_BUNDLES=[
+  [6,2,4,1,3],[6,2,4,3,7],[6,2,4,1,7],[6,2,1,3,8],[6,2,4,7,8],
+  [6,4,1,5,9],[6,3,7,8,5],[6,4,1,8,9],[6,1,3,8,5],[2,3,8,5,9]
+].map(a=>a.map(n=>'TREATS_SUSHI_'+String(n).padStart(3,'0')));
+const SUSHI_BOXED_SHARE=0.889; // 98 five-piece boxes / 551 component pieces, 9–16 Dec; approximate
+const SUSHI_STATE_MIN_DAYS=3;
+const sushiDayFromKey=k=>new Date(...k.split('-').map((v,i)=>Number(v)-(i===1?1:0)));
+const sushiZero=()=>Object.fromEntries(SUSHI_PIECES.map(k=>[k,0]));
+const sushiState=balances=>SUSHI_PIECES.filter(k=>balances[k]>1e-8).sort().join('|');
+const SUSHI_FULL_STATE=[...SUSHI_PIECES].sort().join('|');
+function sushiAvailableBundles(state){
+  const available=new Set(state.split('|'));
+  return SUSHI_BUNDLES.filter(bundle=>bundle.every(k=>available.has(k)));
+}
+function sushiAvailabilityHistory(){
+  // Forecast-only calendar replay. Explicit stockout dates are end-of-day
+  // availability anchors, not InventoryLog writes. Only later positive physical
+  // receipts/production or a stocktake can restore confirmed unavailable stock.
+  const entries=[],balances={},movements={},counts={},locked=new Set();
+  const slot=key=>movements[key]||(movements[key]={});
+  const recovery={};
+  for(const sku of SUSHI_PIECES)balances[sku]=(SUSHI_OPENING_STOCK[sku]||0)-sushiPrDeduction(sku);
+  for(const row of [...rcvLogs,...prdLogs]){
+    if(!SUSHI_PIECES.includes(row.sku))continue;
+    const key=dKey(new Date(row.time)),m=slot(key),qty=Number(row.qty)||0;
+    m[row.sku]=(m[row.sku]||0)+qty;
+    if(qty>0)(recovery[key]||(recovery[key]=new Set())).add(row.sku);
+  }
+  for(const row of stocktakes){
+    if(!SUSHI_PIECES.includes(row.sku))continue;
+    const key=dKey(new Date(row.time));
+    if(row.qty!=null){
+      const bucket=counts[key]||(counts[key]={});
+      if(!bucket[row.sku]||row.time>=bucket[row.sku].time)bucket[row.sku]=row;
+    }else if(row.orphanedDiff){
+      const m=slot(key);m[row.sku]=(m[row.sku]||0)+(Number(row.diff)||0);
+    }
+  }
+  const firstKey=[SUSHI_MIX_START,...Object.keys(movements),...Object.keys(counts)].sort()[0];
+  const asOf=today(),lastSales=latestDate&&latestDate<asOf?latestDate:asOf;
+  for(let d=sushiDayFromKey(firstKey);d<=asOf;d=addDays(d,1)){
+    const key=dKey(d),st=counts[key]||{},incoming=movements[key]||{};
+    let transition=false;
+    for(const k of SUSHI_PIECES){
+      if(st[k]){
+        if((balances[k]>0)!==(Number(st[k].qty)>0))transition=true;
+        balances[k]=Number(st[k].qty);
+        if(locked.has(k)&&Number(st[k].qty)>0&&key>SUSHI_CONFIRMED_OOS[k]){locked.delete(k);transition=true;}
+      }
+    }
+    const opened=sushiState(balances);
+    const sold=Object.fromEntries(SUSHI_PIECES.map(k=>[k,Number(salesByDay[k]?.[key])||0]));
+    for(const k of SUSHI_PIECES){
+      if(locked.has(k)&&key>SUSHI_CONFIRMED_OOS[k]&&recovery[key]?.has(k)){locked.delete(k);transition=true;}
+      if(locked.has(k)){balances[k]=0;continue;}
+      if(balances[k]<=0&&Number(incoming[k]||0)>0)transition=true;
+      balances[k]+=Number(incoming[k]||0)-sold[k];
+      if(SUSHI_CONFIRMED_OOS[k]===key){locked.add(k);balances[k]=0;transition=true;}
+    }
+    const closed=sushiState(balances);
+    if(d.getDay()===0||key<SUSHI_MIX_START||d>lastSales)continue;
+    const regular=!isSaleDay(d)&&!SUSHI_PIECES.some(k=>isCampaignDay(d,k));
+    const total=SUSHI_PIECES.reduce((n,k)=>n+sold[k],0);
+    // Preserve the established pre-stockout baseline. Later use only complete,
+    // stable selling days for the exact same assortment; transition days and
+    // today's partial sales are not learning days.
+    if(key<SUSHI_FIRST_OOS)entries.push({key,date:new Date(d),sold,total,regular,state:SUSHI_FULL_STATE});
+    else if(d<asOf&&!transition&&opened===closed&&SUSHI_PIECES.every(k=>opened.split('|').includes(k)||sold[k]===0))
+      entries.push({key,date:new Date(d),sold,total,regular,state:opened});
+  }
+  const current=Object.fromEntries(SUSHI_PIECES.map(k=>[k,Math.max(0,balances[k])]));
+  return {entries,current,locked:[...locked],state:sushiState(current)};
+}
+function sushiFullRangeSample(history=sushiAvailabilityHistory()){
+  return history.entries.filter(row=>row.state===SUSHI_FULL_STATE);
+}
+function sushiDemandGroup(){
+  const factor=100/sushiJanPct;
+  const history=sushiAvailabilityHistory();
+  const sample=sushiFullRangeSample(history);
+  const norm=row=>row.total/(row.key.slice(5,7)==='12'?factor:1);
+  const regular=sample.filter(row=>row.regular);
+  // Retain the existing mature piece-model policy once three complete post-launch
+  // months with usable, unconstrained organic sales exist. Until then, aggregate
+  // the launch-average selling days, keeping promo sales out of the normal rate.
+  const byMonth={};
+  for(const row of regular){
+    const ym=row.key.slice(0,7),last=new Date(row.date.getFullYear(),row.date.getMonth()+1,0);
+    if(ym<=SUSHI_MIX_START.slice(0,7)||!latestDate||last>latestDate||last>=today())continue;
+    (byMonth[ym]||(byMonth[ym]=[])).push(norm(row));
+  }
+  const months=Object.keys(byMonth).sort().slice(-PIECE_BURN_MONTHS).map(ym=>({ym,rate:_mean(byMonth[ym]),days:byMonth[ym].length}));
+  const mature=months.length>=PIECE_BURN_MONTHS;
+  let rate,trend;
+  const mixSample=mature?sample.filter(row=>row.key.slice(0,7)>=months[0].ym):sample;
+  if(mature){
+    const base=months.reduce((n,m,i)=>n+m.rate*PIECE_MONTH_WEIGHTS[i],0);
+    trend=gatedPieceTraj({pieceMonths:months});
+    rate=base*(1+Math.max(0,trend.pct||0)/100);
+  }else{
+    const base=_mean(regular.map(norm));
+    // Apply the existing launch sell-through tier once to the whole range. Doing
+    // it per flavour would distort the locked proportions and exaggerate OOS effects.
+    const ref=SUSHI_PIECES.reduce((n,sku)=>n+(SUSHI_OPENING_STOCK[sku]||0)-sushiPrDeduction(sku)+rcvLogs.filter(r=>r.sku===sku&&dKey(new Date(r.time))<='2026-12-11').reduce((a,r)=>a+(Number(r.qty)||0),0),0);
+    trend=gatedLaunchTraj({launchRefStock:ref>0?ref:null,launchRefEligibleDays:regular.length,
+      launchWeeklySellThroughPct:ref>0?base*6/ref*100:0,launchRefDailyRate:base,
+      launchRecentRate:_mean(regular.slice(-3).map(norm))});
+    rate=base*(1+Math.max(0,trend.pct||0)/100);
+  }
+  const total=mixSample.reduce((n,row)=>n+row.total,0);
+  const shares=Object.fromEntries(SUSHI_PIECES.map(sku=>[sku,total>0?mixSample.reduce((n,row)=>n+row.sold[sku],0)/total:0]));
+  return {rate,shares,history,allDaily:_mean(mixSample.map(row=>row.total)),days:mature?null:regular.length,
+    sampleDays:mixSample.length,referenceComplete:SUSHI_REFERENCE_DAYS.every(key=>sample.some(row=>row.key===key&&row.total>0)),
+    resumedDays:sample.filter(row=>row.key>SUSHI_FIRST_OOS).length,total};
+}
+function sushiStateRate(group,state){
+  // All rates are non-December pieces per selling day. Full-range normal demand
+  // never learns from constrained days. Constrained demand learns from the most
+  // recent 14 organic days with this exact assortment (not just this one SKU).
+  const normal=Object.fromEntries(SUSHI_PIECES.map(k=>[k,group.rate*(group.shares[k]||0)]));
+  if(state===SUSHI_FULL_STATE)return {rates:normal,days:group.days,prior:false};
+  const active=new Set(state.split('|')),bundles=sushiAvailableBundles(state);
+  const sample=group.history.entries.filter(row=>row.state===state&&row.regular).slice(-14);
+  const weight=Math.min(1,sample.length/SUSHI_STATE_MIN_DAYS);
+  const rates=sushiZero();
+  for(const k of SUSHI_PIECES){
+    if(!active.has(k))continue;
+    // Sparse-data prior: retain estimated standalone demand; keep only the share
+    // of boxed opportunities still available. Equal opportunities conditional on
+    // containing the SKU are an approximation, not actual bundle sales weights.
+    // Do not redistribute every cancelled bundle to the surviving flavours.
+    const all=SUSHI_BUNDLES.filter(b=>b.includes(k)).length;
+    const surviving=bundles.filter(b=>b.includes(k)).length;
+    const prior=normal[k]*((1-SUSHI_BOXED_SHARE)+SUSHI_BOXED_SHARE*(all?surviving/all:0));
+    const observed=_mean(sample.map(row=>row.sold[k]*(row.date.getMonth()===11?sushiJanPct/100:1)));
+    rates[k]=prior*(1-weight)+(sample.length?observed:0)*weight;
+  }
+  return {rates,days:sample.length,prior:weight<1};
+}
+function sushiPlans(group=sushiDemandGroup()){
+  const factor=100/sushiJanPct,t=today(),history=group.history;
+  const airDate=addDays(t,sushiAirDays),seaDate=addDays(t,sushiSeaDays);
+  const first=latestDate&&latestDate<t?addDays(latestDate,1):addDays(t,1);
+  const normal=sushiStateRate(group,SUSHI_FULL_STATE).rates;
+  const pending={},arrivals={},cache=new Map();
+  const ceil=n=>Math.max(0,Math.ceil(n-1e-8));
+  const demand=(rate,d)=>d.getDay()===0?0:rate*(d.getMonth()===11?factor:1);
+  for(const k of SUSHI_PIECES)pending[k]={orderedAir:0,orderedSea:0,provisional:0,overdue:0};
+  for(const [orders,mode] of [[airOrders,'Air'],[seaOrders,'Sea']]){
+    for(const o of orders){
+      if(!SUSHI_PIECES.includes(o.sku)||o.received||o.lost||!(Number(o.qty)>0))continue;
+      const qty=Number(o.qty),p=pending[o.sku];
+      p['ordered'+mode]+=qty;
+      // Future unshipped ETAs are conditional planning assumptions, never actual
+      // stock. Do not count a missed/missing ETA as a reliable future arrival.
+      if(!o.eta||!/^\d{4}-\d{2}-\d{2}$/.test(o.eta)||o.eta<dKey(t)){p.overdue+=qty;continue;}
+      if(!o.shipped)p.provisional+=qty;
+      const key=o.eta<dKey(first)?dKey(first):o.eta;
+      const bucket=arrivals[key]||(arrivals[key]=sushiZero());
+      bucket[o.sku]+=qty;
+    }
+  }
+  const incoming=(k,d)=>arrivals[dKey(d)]?.[k]||0;
+  const balances={...history.current},gap=sushiZero();
+  // Project jointly until the earliest NEW air order. Existing receipts restore
+  // combinations on their ETAs. Predicted stockouts remove combinations daily.
+  // Lost sales are not backorders and never make physical stock negative.
+  for(let d=new Date(first);d<airDate;d=addDays(d,1)){
+    for(const k of SUSHI_PIECES)balances[k]+=incoming(k,d);
+    const state=sushiState(balances);
+    if(!cache.has(state))cache.set(state,sushiStateRate(group,state));
+    const rates=cache.get(state).rates;
+    for(const k of SUSHI_PIECES){
+      const use=demand(rates[k],d);
+      if(d.getDay()!==0&&normal[k]>0&&(balances[k]<=1e-8||use>balances[k]+1e-8))gap[k]++;
+      balances[k]=Math.max(0,balances[k]-use);
+    }
+  }
+  // Plan a joint replenishment to restore/maintain ALL nine flavours from the
+  // new-air arrival onward. Use NORMAL demand here, not the depressed OOS rate,
+  // otherwise a missing flavour could be recommended zero replenishment forever.
+  // For each SKU the maximum cumulative deficit is the minimum stock required on
+  // the arrival date to survive to the next horizon, allowing dated inbound.
+  function horizon(k,opening,start,end){
+    let balance=opening,deficit=0;
+    for(let d=new Date(start);d<end;d=addDays(d,1)){
+      balance+=incoming(k,d)-demand(normal[k],d);
+      deficit=Math.max(deficit,-balance);
+    }
+    return {balance,need:ceil(deficit)};
+  }
+  return SUSHI_PIECES.map(k=>{
+    const rate=normal[k],p=pending[k],current=history.current[k],all=group.allDaily*6*(group.shares[k]||0);
+    const bridge=horizon(k,balances[k],airDate,seaDate),air=rate>0?bridge.need:0;
+    const atSea=bridge.balance+air;
+    const safety=horizon(k,atSea,seaDate,addDays(seaDate,Math.ceil(7*SAFETY_WKS)));
+    const due=air>0||safety.need>0||atSea+incoming(k,seaDate)<=1e-8;
+    const sea=due&&rate>0?horizon(k,atSea,seaDate,addDays(seaDate,7*CHINA_WKS)).need:0;
+    const review=!rate;
+    const notes=[];
+    if(gap[k])notes.push(gap[k]+' selling day'+(gap[k]===1?'':'s')+' OOS risk before air');
+    if(p.overdue)notes.push(p.overdue+' overdue/no ETA · verify');
+    if(p.provisional)notes.push(p.provisional+' pcs provisional ETA');
+    if(review)notes.push('No organic rate · review');
+    else if(air&&sea)notes.push('Air + sea');
+    else if(air)notes.push('Air only');
+    else if(sea)notes.push('Sea only');
+    else if(p.orderedAir+p.orderedSea)notes.push('Existing inbound covers forecast');
+    else notes.push('Monitor');
+    return {sku:k,current,weekly:rate*6,dec:rate*6*factor,days:group.days,all,review,
+      pendingQty:p.orderedAir+p.orderedSea,orderedAir:p.orderedAir,orderedSea:p.orderedSea,
+      gap:gap[k],air:review?null:air,sea:review?null:sea,total:review?null:air+sea,note:notes.join(' · ')};
+  });
+}
+function sushiPlan(sku,group=sushiDemandGroup()){
+  return sushiPlans(group).find(p=>p.sku===sku);
 }
 function sushiPanel(){
  const from=document.getElementById('rangeFrom')?.value;
  if(!latestDate||dKey(latestDate)<'2026-12-09'||(from&&from>'2026-12-09')||!SUSHI_PIECES.some(k=>sushiLiveSold(k)>0)||SUSHI_PIECES.some(k=>!sushiReceived(k)&&!latestPhysicalStocktake(k)))
   return '<div class="panel">Sushi · Incomplete data. Load sales from 9 Dec 2026 or earlier and check all nine initial receipts or physical stocktakes before planning.</div>';
- const plans=SUSHI_PIECES.map(sushiPlan).sort((a,b)=>b.gap-a.gap||b.air-a.air||b.sea-a.sea);
+ const group=sushiDemandGroup();
+ if(!group.referenceComplete)
+  return '<div class="panel">Sushi · Incomplete pre-stockout reference. Load the full 9–16 Dec 2026 sales window before planning.</div>';
+ const plans=sushiPlans(group).sort((a,b)=>b.gap-a.gap||b.air-a.air||b.sea-a.sea);
  const sum=k=>plans.reduce((n,p)=>n+(p[k]||0),0);
  const f=x=>x==null?'—':x.toFixed(1);
+ const state=group.history.state,temporary=sushiStateRate(group,state),available=sushiAvailableBundles(state).length;
  return `<div class="sec"><div class="sec-title">Sushi · order quantities <span class="count">${sum('total')} pcs</span></div>
  <div class="panel" style="display:flex;gap:24px;flex-wrap:wrap;align-items:center">
  <div>Air · ${fmtDDMMYYYY(addDays(today(),sushiAirDays))}<br><strong style="font-size:21px;color:var(--orange)">${sum('air')} pcs</strong></div>
  <div>Sea · ${fmtDDMMYYYY(addDays(today(),sushiSeaDays))}<br><strong style="font-size:21px;color:var(--blue)">${sum('sea')} pcs</strong></div>
  <label>Post-festive demand (% of December) <input type="number" min="1" max="100" step="1" style="width:75px" value="${sushiJanPct}" onchange="if(this.value!==''&&this.checkValidity()){sushiJanPct=Number(this.value);renderOrders()}else this.value=sushiJanPct"></label>
  </div>
- <div class="note">Sales through ${fmtDDMMYYYY(latestDate)} · ${plans[0].days!=null?plans[0].days+' regular selling days for '+nm(plans[0].sku):'Monthly piece model'} · 50% is the default conservative planning assumption, not an established trend. Set 100 for no seasonal reduction. ${daysBetween(latestDate,today())>1?'Sales may be stale. Refresh before ordering.':''}<br>
- December sales already include launch excitement and gifting. We use ${sushiJanPct}% of December non-promotional demand for January onward, while retaining the December rate for projected depletion before year-end. Actual non-December sales are not discounted. Promo sales inform risk only. Review the assumption against January sales before committing further orders. This setting applies only to sushi.</div>
+ <div class="note">Sales through ${fmtDDMMYYYY(latestDate)} · ${group.days!=null?group.days+' regular full-range selling days':'Monthly full-range piece model'} · ${group.sampleDays} mix-learning days · 50% is the default conservative planning assumption, not an established trend. Set 100 for no seasonal reduction. ${daysBetween(latestDate,today())>1?'Sales may be stale. Refresh before ordering.':''}<br>
+ Normal demand mix uses 9–16 Dec pre-stockout sales and learns only on complete full-range days. Snow Crab Leg OOS 17 Dec; Surf Clam OOS 19 Dec. Currently ${available}/10 preset combinations available. ${state===SUSHI_FULL_STATE?'Full range restored.':temporary.days+' regular days for this exact available range'+(temporary.prior?' · sparse-data estimate blended with bundle availability (approx. 89% boxed sales); three matching days needed for fully observed rate.': ' · observed constrained rate.') } Left is planning stock, reflecting confirmed OOS dates until actual replenishment or positive count; the InventoryLog and sales ledger are unchanged. Temporary demand projects depletion until new air arrival, then normal demand sizes replenishment. We use ${sushiJanPct}% of December non-promotional demand from January onward; actual non-December sales are not discounted. Review against January sales.</div>
  <div class="tw"><table><thead><tr><th>Flavour</th><th>Left</th><th>Dec / wk</th><th>Post-festive / wk</th><th>Incl. promos / wk</th><th>Air ordered</th><th>Sea ordered</th><th>Extra air pcs</th><th>Extra sea pcs</th><th>Extra total pcs</th><th>Timing</th></tr></thead><tbody>
  ${plans.map(p=>`<tr><td>${nm(p.sku)}<span class="sn">${p.sku}</span></td><td>${p.current}</td><td>${f(p.dec)}</td><td>${f(p.weekly)}</td><td>${f(p.all)}</td><td>${p.orderedAir}</td><td>${p.orderedSea}</td><td style="color:var(--orange)">${p.air??'—'}</td><td style="color:var(--blue)">${p.sea??'—'}</td><td><strong>${p.total??'—'}</strong></td><td style="color:var(--${p.gap?'red':p.review?'orange':'text'})">${p.note}</td></tr>`).join('')}
- <tr><td colspan="5">Suggested additional order · excludes rows awaiting review</td><td>${sum('orderedAir')}</td><td>${sum('orderedSea')}</td><td>${sum('air')}</td><td>${sum('sea')}</td><td><strong>${sum('total')}</strong></td><td></td></tr></tbody></table></div>
- <div class="note">One combined order, split by shipping method. Manufacturing takes ${SUSHI_MFR_DAYS} days plus ${AIR_LEAD} days by air or ${SEA_LEAD} days by sea. Reorder when stock falls below demand through sea arrival plus ${SAFETY_WKS} weeks of safety. Air covers the gap until sea arrives. Sea restores ${CHINA_WKS} weeks of cover after arrival. Shortages before air arrival are shown separately and assumed to be lost sales. Existing open orders are shown separately by mode. Additional recommendations for already-ordered flavours are held for review, not treated as zero shortage or physical stock. Unshipped orders are not confirmed arrivals. Flavours without a regular sales rate also need review. No purchase is placed.</div></div>`;
+ <tr><td colspan="5">Suggested additional order · net of dated inbound</td><td>${sum('orderedAir')}</td><td>${sum('orderedSea')}</td><td>${sum('air')}</td><td>${sum('sea')}</td><td><strong>${sum('total')}</strong></td><td></td></tr></tbody></table></div>
+ <div class="note">One combined order, split by shipping method. Manufacturing takes ${SUSHI_MFR_DAYS} days plus ${AIR_LEAD} days by air or ${SEA_LEAD} days by sea. Before new air arrival, forecast combinations from projected stock and dated inbound; OOS days are lost sales, not backorders. New air quantities restore the full range and bridge to sea; sea reorders when the ${SAFETY_WKS}-week buffer is insufficient (or air is needed), targeting ${CHINA_WKS} weeks of coverage. Quantities are additional to existing orders, credited only on their dated ETAs; unshipped ETAs are provisional, overdue/missing ETAs excluded until updated. Recommendations assume the suggested air quantities are ordered together. Review provisional/overdue orders before purchasing. No purchase is placed.</div></div>`;
 }
 function renderOrders(){
   if(!dataLoaded)return;
