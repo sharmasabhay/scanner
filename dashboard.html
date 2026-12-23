@@ -936,8 +936,8 @@ let seaOrders=[{id:1,sku:'TREATS_SEAF_008',qty:2250,orderDate:'2026-04-17',eta:'
 {id:288,sku:'TREATS_BEEF_005',qty:248,orderDate:'2026-11-21',eta:'2027-01-05',received:true,shipped:true,receivedQty:282,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Air Dried Cow Skin · 248 pcs · ordered 21/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 282 pcs · Extra 34 pcs received'},
 {id:289,sku:'TREATS_SEAF_008',qty:8000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:8000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Cod Fish Cubes · 8kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 8000 g'},
 {id:290,sku:'TREATS_SEAF_005',qty:5000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:5000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Salmon · 5kg of original 25kg order · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · 20kg balance included in XW6865 · RECEIVED 23/12/2026: 5000 g'},{id:301,sku:'TREATS_SEAF_005',qty:25000,orderDate:'2026-11-24',eta:'2027-01-18',received:false,shipped:true,note:'Freeze Dried Salmon · 25 kg · Check quantity, 20 kg remaining after XW6825 plus 5 kg above original order · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
-{id:291,sku:'TREATS_SEAF_009',qty:5000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:4500,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Tuna Cubes · 5kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 4500 g · Short 500 g'},
-{id:292,sku:'TREATS_NOVLQUAIL_001',qty:3000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:2950,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Quail Egg Yolk · 3kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 2950 g · Short 50 g'},
+{id:291,sku:'TREATS_SEAF_009',qty:5000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:5000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Tuna Cubes · 5kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 5000 g · Full quantity confirmed (corrected count)'},
+{id:292,sku:'TREATS_NOVLQUAIL_001',qty:3000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:3000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Quail Egg Yolk · 3kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 3000 g · Full quantity confirmed (corrected count)'},
 {id:293,sku:'TREATS_BEEF_006_braid30',qty:18,orderDate:'2026-11-24',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Air Dried Beef Pizzle (30cm TRIPLE Braided) · 18 pcs · ordered 24/11 FOR SEA · 30cm parent purchasing SKU for cut-stock family · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
 {id:294,sku:'TREATS_PORK_006_braid30',qty:14,orderDate:'2026-11-24',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Pork Pizzle (Braid 30cm) · 14 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:297,sku:'TREATS_BEEF_006_twist30',qty:8,orderDate:'2026-11-27',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Beef Pizzle (30cm DOUBLE Twist) · 8 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
@@ -1053,8 +1053,8 @@ let rcvLogs=[
   {sku:'TREATS_NOVLQUAIL_002',qty:2000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'48fa55a1-0644-4a42-9f6c-843514af31b2',linkedOrderId:'s300'},
   {sku:'TREATS_SEAF_008',qty:8000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'2d7c21d9-8dab-4ebb-9ebb-46d85675c33f',linkedOrderId:'s289'},
   {sku:'TREATS_SEAF_005',qty:5000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'11317b3a-005c-4477-82e3-d1ee4e3f8a84',linkedOrderId:'s290'},
-  {sku:'TREATS_SEAF_009',qty:4500,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'6152d1cd-3d14-456f-9051-5f82bbb1af4c',linkedOrderId:'s291'},
-  {sku:'TREATS_NOVLQUAIL_001',qty:2950,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'fc2093d0-3c28-4568-b505-ab56e2c1493d',linkedOrderId:'s292'},
+  {sku:'TREATS_SEAF_009',qty:5000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'6152d1cd-3d14-456f-9051-5f82bbb1af4c',linkedOrderId:'s291'},
+  {sku:'TREATS_NOVLQUAIL_001',qty:3000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'fc2093d0-3c28-4568-b505-ab56e2c1493d',linkedOrderId:'s292'},
   {sku:'TREATS_DUCK_007_flat',qty:65,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'febb2da6-3fa4-4711-b7a0-9eb7d5b83846',linkedOrderId:'s286'},
   {sku:'TREATS_FRVG_007',qty:2000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'df16829a-67ed-4728-98c3-da2ca64f0621',linkedOrderId:'s287'},
   {sku:'TREATS_BEEF_005',qty:282,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'92c1870c-301a-4098-9c1f-5d065199d9f6',linkedOrderId:'s288'},
@@ -1583,7 +1583,8 @@ async function init(fromDate,toDate){
     dataLoaded=true;
 
     // Replay inventory log from sheet — merges Receipt/Production/Stock Discrepancy
-    // entries from the InventoryLog tab on top of hardcoded seeds. Dedups by UUID.
+    // entries from the InventoryLog tab on top of hardcoded seeds. Dedups by UUID;
+    // matching receipt quantities from 23 Dec 2026 are reconciled before dedup.
     // Backwards-compat: if the script returns no inventoryLog field (old v4 deploy),
     // skip silently — dashboard still works with hardcoded seeds only.
     let invMsg='';
@@ -1592,6 +1593,8 @@ async function init(fromDate,toDate){
       console.log('[INVENTORY LOG REPLAY]',m,'of',data.inventoryLog.length,'rows from sheet');
       const added=m.receipts+m.productions+m.stocktakes;
       if(added>0)invMsg=' · +'+added+' from invlog';
+      if(m.correctedReceipts>0)invMsg+=' · '+m.correctedReceipts+' receipt corrections';
+      if(m.receiptConflicts>0)invMsg+=' · ⚠ '+m.receiptConflicts+' receipt conflicts (see console)';
     }else{
       console.warn('[INVENTORY LOG REPLAY] script returned no inventoryLog field — using hardcoded seeds only. Re-deploy treats_webapp.gs (v5+) to enable replay.');
     }
@@ -1623,12 +1626,65 @@ async function init(fromDate,toDate){
 function setSync(s,m){document.getElementById('syncDot').className='dot'+(s==='live'?' live':s==='err'?' err':'');document.getElementById('syncLbl').textContent=m;}
 
 // ---- Inventory log replay from Google Sheet ----
-// Merges rows from the InventoryLog tab into the local rcvLogs / prdLogs / stocktakes
-// arrays. Dedup is by UUID — any entry whose uuid is already present locally is skipped
-// (this protects against double-counting hardcoded seeds AND replays in the same session).
+// Merges sheet and local receipt/production/stocktake records by UUID.
+// From 23 Dec 2026 (inclusive), InventoryLog wins for QUANTITY ONLY on matching
+// receipt UUIDs. Historical records, non-receipt events, and one-source-only
+// records retain the established merge rules. This is not a full sheet replacement.
+const INVENTORYLOG_RECEIPT_PRECEDENCE_FROM='2026-12-23';
+function reconcileReceiptQuantities(rows){
+  const byUuid=new Map();
+  for(const row of rows){
+    if(!row||!row.uuid)continue;
+    if(!byUuid.has(row.uuid))byUuid.set(row.uuid,[]);
+    byUuid.get(row.uuid).push(row);
+  }
+  let correctedReceipts=0,receiptConflicts=0;
+  const correctedOrders=new Set();
+  for(const receipt of rcvLogs){
+    if(!receipt.uuid||!byUuid.has(receipt.uuid))continue;
+    const dateKey=receipt.date||dKey(new Date(receipt.time));
+    if(dateKey<INVENTORYLOG_RECEIPT_PRECEDENCE_FROM)continue;
+    const matches=byUuid.get(receipt.uuid);
+    const qtyOf=r=>typeof r.quantity==='number'||(typeof r.quantity==='string'&&r.quantity.trim()!=='')?Number(r.quantity):NaN;
+    const first=matches[0],qty=qtyOf(first);
+    // Never guess a different event identity or apply blank/invalid quantities.
+    // If duplicate rows share one UUID, only identical valid receipt quantities can win.
+    const valid=Number.isFinite(qty)&&qty>=0&&matches.every(r=>{
+      const date=parseDMY(r.date);
+      return r.eventType==='Receipt'&&r.sku===receipt.sku&&date&&dKey(date)===dateKey&&
+        (!r.linkedOrderId||!receipt.linkedOrderId||r.linkedOrderId===receipt.linkedOrderId)&&qtyOf(r)===qty;
+    });
+    if(!valid){
+      receiptConflicts++;
+      console.warn('[INVENTORYLOG RECEIPT CONFLICT] Retaining local receipt; check date, SKU, UUID, linked order or quantity:',receipt.uuid,receipt.sku,dateKey);
+      continue;
+    }
+    if(Number(receipt.qty)===qty)continue;
+    const oldQty=receipt.qty;
+    receipt.qty=qty;
+    if(receipt.linkedOrderId)correctedOrders.add(receipt.linkedOrderId);
+    correctedReceipts++;
+    console.info('[INVENTORYLOG RECEIPT CORRECTED]',receipt.sku,dateKey,oldQty,'→',qty);
+  }
+  // Synchronize the linked shipment's received total for corrected, existing
+  // receipts without changing the originally ordered quantity or creating new orders.
+  for(const link of correctedOrders){
+    if(!/^[sa]\d+$/.test(link))continue;
+    const order=(link[0]==='s'?seaOrders:airOrders).find(o=>o.id===Number(link.slice(1)));
+    if(!order)continue;
+    const linked=rcvLogs.filter(r=>r.linkedOrderId===link&&r.sku===order.sku);
+    if(!linked.length)continue;
+    order.receivedQty=linked.reduce((n,r)=>n+(Number(r.qty)||0),0);
+    const uom=UOM[order.sku]||'g';
+    order.note=(order.note||'').replace(/ · InventoryLog corrected receipt total: [^·]*$/,'')+
+      ' · InventoryLog corrected receipt total: '+order.receivedQty+' '+uom+' (supersedes earlier quantity notes)';
+  }
+  return {correctedReceipts,receiptConflicts};
+}
 // Date parsing: sheet stores DD/MM/YYYY. We convert to a JS timestamp for the `time` field.
 function mergeInventoryLog(rows){
-  if(!Array.isArray(rows)||rows.length===0)return {receipts:0,productions:0,stocktakes:0,skipped:0};
+  if(!Array.isArray(rows)||rows.length===0)return {receipts:0,productions:0,stocktakes:0,skipped:0,correctedReceipts:0,receiptConflicts:0};
+  const reconciliation=reconcileReceiptQuantities(rows);
 
   // Build a set of UUIDs already present locally so we don't duplicate
   const seen=new Set();
@@ -1725,7 +1781,7 @@ function mergeInventoryLog(rows){
       skipped++;
     }
   }
-  return {receipts,productions,stocktakes:stocktakeCount,skipped};
+  return {receipts,productions,stocktakes:stocktakeCount,skipped,...reconciliation};
 }
 
 // Re-renders the three log panels (receipts, productions, stocktakes) from current state.
