@@ -1082,6 +1082,36 @@ let skuStats={},salesByDay={},forecastSalesByDay={},latestDate=null,dataLoaded=f
 let rawSalesByDay={};  // For debug — non-buffered raw sales
 let bundleUnresolvedByDay={}; // ADVENT component deductions awaiting measured pc→g conversion
 let bundleSalesCount={};      // bundle SKU → units sold in current loaded date range
+// Advent is a temporary campaign, not a recurring retail sales stream.
+// Ending 31 Dec 2026 (inclusive): actual consumption remains in physical inventory,
+// forecast history learns only standalone/regular sales, and near-term projections
+// provision calendar components only through the end of December.
+const ADVENT_CAMPAIGN_START='2026-12-01';
+const ADVENT_CAMPAIGN_END='2026-12-31';
+let adventUnitsByDay={},adventComponentsByDay={};
+function adventForecastInfo(){
+  const days=Object.keys(adventUnitsByDay).filter(d=>d>=ADVENT_CAMPAIGN_START&&d<=ADVENT_CAMPAIGN_END&&(!latestDate||d<=dKey(latestDate))).sort();
+  const units=days.reduce((n,d)=>n+adventUnitsByDay[d],0);
+  const end=latestDate?dKey(latestDate):null;
+  // Use calendar launch/first observed sale through last sales date (including
+  // zero days), never divide only by days with calendars sold.
+  const operating=[];
+  if(days.length&&end){
+    const last=end<ADVENT_CAMPAIGN_END?end:ADVENT_CAMPAIGN_END;
+    for(let d=new Date(days[0]+'T00:00:00');dKey(d)<=last;d=addDays(d,1))if(d.getDay()!==0)operating.push(dKey(d));
+  }
+  // The launch spike is not the best predictor as Christmas approaches. Use the
+  // latest five observed operating days, including zero calendar sales, rather
+  // than the launch-to-date average (or average only positive days).
+  const recent=operating.slice(-5),recentUnits=recent.reduce((n,d)=>n+(adventUnitsByDay[d]||0),0);
+  return {units,sellingDays:operating.length,recentDays:recent.length,recentUnits,first:days[0]||null,last:end,
+    unitsPerSellingDay:recent.length?recentUnits/recent.length:0};
+}
+function adventSkuImpact(sku,info=adventForecastInfo()){
+  const campaign=Object.entries(adventComponentsByDay[sku]||{}).filter(([k])=>k>=ADVENT_CAMPAIGN_START&&k<=ADVENT_CAMPAIGN_END).reduce((n,[,q])=>n+q,0);
+  const total=Object.entries(salesByDay[sku]||{}).filter(([k])=>k>=ADVENT_CAMPAIGN_START&&k<=ADVENT_CAMPAIGN_END).reduce((n,[,q])=>n+q,0);
+  return {campaign,total,regular:total-campaign,share:total>0?campaign/total:0,daily:info.units?campaign/info.units*info.unitsPerSellingDay:0};
+}
 
 // CURRENT RETAIL PACK UOM (29 Oct 2026)
 // Turkey Jerky pack sizes changed from 38/90/200g to 30/75/165g.
@@ -1102,7 +1132,7 @@ function forecastPackQty(sku,gramsPerPack){
 }
 
 
-// Add an exact component deduction to both physical-stock and forecast sales ledgers.
+// Add an exact component deduction to physical stock; permanent bundle sales also enter forecast history.
 // `qtyPerBundle` is already expressed in the component stock UOM (g or pcs), so retail
 // pack BUFFER is intentionally NOT added: the recipe quantity itself is the consumption.
 function addBundleComponentSale(sku,qtyPerBundle,bundles,dt,bundleSku,slot){
@@ -1111,11 +1141,17 @@ function addBundleComponentSale(sku,qtyPerBundle,bundles,dt,bundleSku,slot){
   if(!forecastSalesByDay[sku])forecastSalesByDay[sku]={};
   if(!rawSalesByDay[sku])rawSalesByDay[sku]={};
   salesByDay[sku][dk]=(salesByDay[sku][dk]||0)+total;
-  forecastSalesByDay[sku][dk]=(forecastSalesByDay[sku][dk]||0)+total;
+  const temporary=bundleSku==='ADVENT_001';
+  if(temporary){
+    if(!adventComponentsByDay[sku])adventComponentsByDay[sku]={};
+    adventComponentsByDay[sku][dk]=(adventComponentsByDay[sku][dk]||0)+total;
+    // Keep an explicit zero key for a calendar-only day to preserve observed date coverage.
+    if(forecastSalesByDay[sku][dk]===undefined)forecastSalesByDay[sku][dk]=0;
+  }else forecastSalesByDay[sku][dk]=(forecastSalesByDay[sku][dk]||0)+total;
   if(!rawSalesByDay[sku][dk])rawSalesByDay[sku][dk]=[];
   rawSalesByDay[sku][dk].push({
     g:qtyPerBundle,p:bundles,raw:total,buffered:total,
-    forecastG:qtyPerBundle,forecastBuffered:total,buffer:0,rawSku:bundleSku,
+    forecastG:temporary?0:qtyPerBundle,forecastBuffered:temporary?0:total,buffer:0,rawSku:bundleSku,temporaryCampaign:temporary,
     bundle:true,bundleSku,slot
   });
 }
@@ -1144,6 +1180,7 @@ function applyAdventSale(bundles,dt){
   if(!bundles||bundles<=0)return;
   bundleSalesCount.ADVENT_001=(bundleSalesCount.ADVENT_001||0)+bundles;
   const dk=dKey(dt);
+  adventUnitsByDay[dk]=(adventUnitsByDay[dk]||0)+bundles;
   ADVENT_RECIPE.forEach(c=>{
     let qtyPerBundle=c.qty;
     // Piece recipe + gram stock family needs a measured conversion first.
@@ -1547,7 +1584,7 @@ async function init(fromDate,toDate){
   if(fromDate===undefined||toDate===undefined){const range=getDateRangeFromPicker();fromDate=range.from;toDate=range.to}
   setSync('loading','fetching...');
   document.getElementById('ordersContent').innerHTML='<div class="loading"><div class="spinner"></div>connecting to google sheet...</div>';
-  salesByDay={};forecastSalesByDay={};rawSalesByDay={};bundleUnresolvedByDay={};bundleSalesCount={};latestDate=null;dataLoaded=false;
+  salesByDay={};forecastSalesByDay={};rawSalesByDay={};bundleUnresolvedByDay={};bundleSalesCount={};adventUnitsByDay={};adventComponentsByDay={};latestDate=null;dataLoaded=false;
   try{
     const params=new URLSearchParams();
     if(fromDate)params.set('date_from',fromDate);
@@ -2182,6 +2219,7 @@ function computeStats(){
   skuStats={};
   refreshCutStockModel();
   const wks=get4Weeks();
+  const adventInfo=adventForecastInfo();
   // Upcoming sale anchors (day-offsets from today) — same for every SKU, computed once.
   const saleOffsetsGlobal=saleOffsetsAhead(800);
   const saleSetGlobal=new Set(saleOffsetsGlobal);
@@ -2195,6 +2233,7 @@ function computeStats(){
     const cutFam=CUT_STOCK_FAMILIES[sku]||null;
     const actualDayData=cutFam?(cutParentDemandByDay[sku]||{}):(salesByDay[sku]||{});
     const dayData=cutFam?actualDayData:(forecastSalesByDay[sku]||actualDayData);
+    const adventImpact=adventSkuImpact(sku,adventInfo);
     const wkTotals=wks.map(wk=>{let tot=0;const cur=new Date(wk.mon);while(cur<=wk.sun){if(cur.getDay()!==0){const k=dKey(cur);tot+=dayData[k]||0;}cur.setDate(cur.getDate()+1);}return tot;});
     // De-spiked weekly totals: exclude sale-window days, normalize to a 6-day selling week.
     // Drives the burn rate + trajectory so a monthly promo can't inflate the ongoing rate.
@@ -2323,14 +2362,28 @@ function computeStats(){
     // Monday-Saturday consume stock; Sundays consume zero. This applies to both
     // China ordering and in-house production because they share this demand engine.
     const isSellingOffset=off=>addDays(_t0,off).getDay()!==0;
-    const baseRateAt=off=>isSellingOffset(off)?adjDaily*seasRatio(off):0;
-    for(let _d=1;_d<=_SEAS_H+1;_d++)_cum[_d]=_cum[_d-1]+baseRateAt(_d);
+    // Remaining calendar orders may still consume stock before 1 Jan, including
+    // before January-arriving shipments. No recurring demand or safety padding
+    // for those calendars after the campaign closes.
+    const adventRemainingDays=Math.max(0,daysBetween(_t0,new Date(ADVENT_CAMPAIGN_END+'T00:00:00')));
+    const adventRateAt=off=>adventImpact.daily>0&&off<=adventRemainingDays&&isSellingOffset(off)?adventImpact.daily:0;
+    const baseRateAt=off=>isSellingOffset(off)?adjDaily*seasRatio(off)+adventRateAt(off):0;
+    const _adventCum=new Float64Array(_SEAS_H+2);
+    for(let _d=1;_d<=_SEAS_H+1;_d++){
+      _cum[_d]=_cum[_d-1]+baseRateAt(_d);
+      _adventCum[_d]=_adventCum[_d-1]+adventRateAt(_d);
+    }
+    const adventBurnBetween=(a,b)=>{
+      if(b<=a)return 0; a=Math.max(0,a); b=Math.min(_SEAS_H,b);
+      const ia=Math.floor(a),ib=Math.floor(b);
+      return Math.max(0,_adventCum[ib]-_adventCum[ia]-adventRateAt(ia+1)*(a-ia)+adventRateAt(ib+1)*(b-ib));
+    };
     const upliftInWindow=(a,b)=>{ if(!expectedUplift)return 0; let n=0; for(const o of saleOffsetsGlobal){ if(o>a&&o<=b)n++; } return n*expectedUplift; };
     const baseBurnBetween=(a,b)=>{ if(b<=a)return 0; a=Math.max(0,a); b=Math.min(_SEAS_H,b);
       const ia=Math.floor(a),ib=Math.floor(b); let s=_cum[ib]-_cum[ia];
       s-=baseRateAt(ia+1)*(a-ia); s+=baseRateAt(ib+1)*(b-ib); return Math.max(0,s); };
     const burnBetween=(a,b)=>baseBurnBetween(a,b)+upliftInWindow(a,b);
-    const daysToZero=(stk,fromDay)=>{ if(stk<=0)return 0; if(adjDaily<=0&&!expectedUplift)return Infinity;
+    const daysToZero=(stk,fromDay)=>{ if(stk<=0)return 0; if(adjDaily<=0&&!expectedUplift&&!adventImpact.daily)return Infinity;
       let rem=stk,d=Math.floor(fromDay); while(d<_SEAS_H){ let r=baseRateAt(d+1); if(saleSetGlobal.has(d+1))r+=expectedUplift;
         if(r<=0){d++;continue;} if(rem<=r)return (d-fromDay)+rem/r; rem-=r; d++; } return _SEAS_H-fromDay; };
     const coverDemand=(fromDay,weeks)=>burnBetween(fromDay,fromDay+weeks*7);
@@ -2338,14 +2391,14 @@ function computeStats(){
     // Parallel demand curve used ONLY for air-gap detection. For a new launch this can
     // include the realised campaign depletion rate; for mature SKUs it is identical to
     // the normal burn curve. Future scheduled N.N uplift is still layered on separately.
-    const airBaseRateAt=off=>isSellingOffset(off)?airRiskDaily*seasRatio(off):0;
+    const airBaseRateAt=off=>isSellingOffset(off)?airRiskDaily*seasRatio(off)+adventRateAt(off):0;
     const _airCum=new Float64Array(_SEAS_H+2);
     for(let _d=1;_d<=_SEAS_H+1;_d++)_airCum[_d]=_airCum[_d-1]+airBaseRateAt(_d);
     const airBaseBurnBetween=(a,b)=>{ if(b<=a)return 0; a=Math.max(0,a); b=Math.min(_SEAS_H,b);
       const ia=Math.floor(a),ib=Math.floor(b); let ss=_airCum[ib]-_airCum[ia];
       ss-=airBaseRateAt(ia+1)*(a-ia); ss+=airBaseRateAt(ib+1)*(b-ib); return Math.max(0,ss); };
     const airBurnBetween=(a,b)=>airBaseBurnBetween(a,b)+upliftInWindow(a,b);
-    const airDaysToZero=(stk,fromDay)=>{ if(stk<=0)return 0; if(airRiskDaily<=0&&!expectedUplift)return Infinity;
+    const airDaysToZero=(stk,fromDay)=>{ if(stk<=0)return 0; if(airRiskDaily<=0&&!expectedUplift&&!adventImpact.daily)return Infinity;
       let rem=stk,d=Math.floor(fromDay); while(d<_SEAS_H){ let r=airBaseRateAt(d+1); if(saleSetGlobal.has(d+1))r+=expectedUplift;
         if(r<=0){d++;continue;} if(rem<=r)return (d-fromDay)+rem/r; rem-=r; d++; } return _SEAS_H-fromDay; };
 
@@ -2413,7 +2466,7 @@ function computeStats(){
     // would provision those early-window sales TWICE (29 Jul 2026 fix). safetyQty is therefore
     // pure BASE-rate cover (1.5 weeks of ongoing demand as an arrival buffer); spikes are
     // counted once, in the cover.
-    const safetyQty=isSlow?0:Math.ceil(baseBurnBetween(0,SAFETY_WKS*7));
+    const safetyQty=isSlow?0:Math.ceil(Math.max(0,baseBurnBetween(0,SAFETY_WKS*7)-adventBurnBetween(0,SAFETY_WKS*7)));
 
     let orderDecision=null;
     if(src==='CHINA'&&!isPrelaunch&&stockInitialized){
@@ -2486,7 +2539,8 @@ function computeStats(){
       const earliestSeaEta=arrivalsForSim.find(a=>a.type==='sea')?.eta||null;
       
       // Weeks on hand using effective stock (current + ALL pending in)
-      const weeksOnHandEff=adjDaily>0?(effectiveStock/(adjDaily*6)):99;
+      const seasonalReserve=adventBurnBetween(0,adventRemainingDays);
+      const weeksOnHandEff=adjDaily>0?(Math.max(0,effectiveStock-seasonalReserve)/(adjDaily*6)):99;
       const leadWeeks=leadDays/7;
       
       // Stock at the moment a new order placed today would arrive (used for urgency check)
@@ -2761,7 +2815,7 @@ function computeStats(){
     const sessionsTopup=src==='INHOUSE'&&DEHY[sku]?sessionsToTopupFromZero(skuStub):0;
     const trigWks=src==='INHOUSE'&&DEHY[sku]?ihTriggerWeeks(skuStub):IH_HEALTHY_WKS;
     const ihHealthy=src==='INHOUSE'&&!isPrelaunch&&stockInitialized&&weeksOnHand>=trigWks;
-    skuStats[sku]={sku,src,isSlow,safetyQty,wkTotals,ma,autoMa,manualMa:useManual?manualMa:null,useManual,useLocked,lockedForecast:useLocked?lockedForecast:null,daily,traj,trajPattern,trajRawPct,burnSource,adjDaily,thresh,threshQty,orderTriggerQty,currentStock,effectiveStock,weeksOnHand,daysTillStockout,prodNeeded,soldSince,confIn,tendonMove,baseStock,oosActive,seaOnly,orderDecision,pendSeaOrders,pendAirOrders,ihHealthy,sessionsTopup,trigWks,buffer:BUFFER[sku]||0,expectedUplift,upliftEventsUsed,despiked,wkBase,monthSeries,burnClass:br.cls,burnWin:br.win,burnDensity:br.density,burnWinUsed:br.used,latestWeekRate:br.latestWeek,recentThirdRate:br.recentThird,olderRestRate:br.olderRest,pieceMonths:br.pieceMonths||[],lockReleasedByReceipt,isNewListing:NEW_LISTING_SKUS.has(sku),isPrelaunch,stockInitialized,launchStart:br.launchStart||null,launchAgeDays:br.launchAgeDays||0,launchEligibleDays:br.launchEligibleDays||0,matureHistoryLabel:br.matureHistoryLabel||null,launchWeeklySellThroughPct:br.launchWeeklySellThroughPct||0,launchRefStock:br.launchRefStock??null,launchRefDate:br.launchRefDate||null,launchRefEligibleDays:br.launchRefEligibleDays||0,cutFamily:!!cutFam,cutState:cutState,cutWhole:cutState?cutState.whole:null,cutResidualCredit:cutState?cutState.residualCredit:0};
+    skuStats[sku]={sku,src,isSlow,safetyQty,adventImpact,wkTotals,ma,autoMa,manualMa:useManual?manualMa:null,useManual,useLocked,lockedForecast:useLocked?lockedForecast:null,daily,traj,trajPattern,trajRawPct,burnSource,adjDaily,thresh,threshQty,orderTriggerQty,currentStock,effectiveStock,weeksOnHand,daysTillStockout,prodNeeded,soldSince,confIn,tendonMove,baseStock,oosActive,seaOnly,orderDecision,pendSeaOrders,pendAirOrders,ihHealthy,sessionsTopup,trigWks,buffer:BUFFER[sku]||0,expectedUplift,upliftEventsUsed,despiked,wkBase,monthSeries,burnClass:br.cls,burnWin:br.win,burnDensity:br.density,burnWinUsed:br.used,latestWeekRate:br.latestWeek,recentThirdRate:br.recentThird,olderRestRate:br.olderRest,pieceMonths:br.pieceMonths||[],lockReleasedByReceipt,isNewListing:NEW_LISTING_SKUS.has(sku),isPrelaunch,stockInitialized,launchStart:br.launchStart||null,launchAgeDays:br.launchAgeDays||0,launchEligibleDays:br.launchEligibleDays||0,matureHistoryLabel:br.matureHistoryLabel||null,launchWeeklySellThroughPct:br.launchWeeklySellThroughPct||0,launchRefStock:br.launchRefStock??null,launchRefDate:br.launchRefDate||null,launchRefEligibleDays:br.launchRefEligibleDays||0,cutFamily:!!cutFam,cutState:cutState,cutWhole:cutState?cutState.whole:null,cutResidualCredit:cutState?cutState.residualCredit:0};
   });
   updateCards();buildAlerts();
 }
@@ -2848,6 +2902,13 @@ function buildAlerts(){
     const calendars=bundleSalesCount.ADVENT_001||0;
     const labels=[...new Set(unresolvedRows.map(x=>x.label))];
     alerts.push({type:'warning',msg:`🎄 <strong>ADVENT_001</strong>: ${fmt(calendars)} calendar${calendars===1?'':'s'} sold in the loaded range. Exact deductions are applied for all resolved recipe items, but ${labels.join(', ')} are still specified in pieces while stock is tracked in grams. Add measured grams-per-piece before treating those component stock balances as fully reconciled.`});
+  }
+  const adv=adventForecastInfo();
+  if(adv.units>0){
+    const ranked=Object.values(skuStats).filter(s=>s.adventImpact?.campaign>0).sort((a,b)=>b.adventImpact.share-a.adventImpact.share);
+    const flagged=ranked.filter(s=>s.adventImpact.share>=0.10);
+    const list=flagged.map(s=>`${nm(s.sku)} ${Math.round(s.adventImpact.share*100)}% (${fmt(s.adventImpact.campaign)}${UOM[s.sku]||'g'})`).join(' · ');
+    alerts.push({type:'warning',msg:`🎄 <strong>Advent demand separated:</strong> ${fmt(adv.units)} calendars sold in Dec · stock deductions retained; regular burn / future order target exclude recipe consumption. ${dKey(t)<=ADVENT_CAMPAIGN_END?`Remaining December only: ~${adv.unitsPerSellingDay.toFixed(1)} calendars per selling day (latest ${adv.recentDays} selling days) through 31 Dec.`:'Calendar demand forecast stopped 1 Jan.'} ${list?`Material impact (≥10% of Dec stock usage): ${list}.`:''}`});
   }
   // Overdue shipments
   seaOrders.filter(o=>!o.received&&o.qty&&o.eta).forEach(o=>{const dL=daysBetween(t,new Date(o.eta));if(dL<0)alerts.push({type:'danger',msg:`<strong>${nm(o.sku)}</strong> sea shipment overdue ${Math.abs(dL)}d — confirm received?`});else if(dL<=2)alerts.push({type:'warning',msg:`<strong>${nm(o.sku)}</strong> arriving in ${dL}d`});});
@@ -5058,7 +5119,7 @@ function renderInventory(){
     }
     h+=`<tr><td><span style="font-weight:500">${nm(r.sku)}</span>${cutBadge}<span class="sn">${r.sku}</span></td><td>${sb}</td><td style="font-family:var(--mono);color:var(--text3)">${bufStr}</td><td style="font-family:var(--mono)">${burnStr}</td><td style="font-family:var(--mono)">${fmt(closing)}</td><td class="n-dim" style="font-family:var(--mono)">-${fmt(r.soldSince)}</td><td style="font-family:var(--mono);color:var(--green)">${r.confIn>0?'+'+fmt(r.confIn):'—'}</td><td style="font-family:var(--mono);font-weight:600">${stockStr}</td><td class="${dc}" style="font-family:var(--mono)">${r.isNewListing&&!r.stockInitialized?'—':(dL>=999?'∞':dL+'d')}</td><td style="font-size:11px;color:var(--text3);font-family:var(--mono)">${pStr}</td></tr>`;
   });
-  h+='</tbody></table></div><div class="note">current = latest opening stocktake (or closing 9 May) − sold since (live, includes per-pack buffer) + confirmed IN · CUT FAMILY rows show physical 30cm whole pieces + non-combinable residual buckets; forecasting/reordering rolls all shorter-variant sales into the 30cm parent only · burn rate = adaptive recent/launch model with trajectory boost (hover the tag for breakdown) · click "show sales breakdown" above to verify exact deductions</div>';
+  h+='</tbody></table></div><div class="note">current = latest opening stocktake (or closing 9 May) − sold since (live, includes per-pack buffer and advent components) + confirmed IN · Advent demand is excluded from regular burn; temporary demand only through 31 Dec 2026 · CUT FAMILY rows show physical 30cm whole pieces + non-combinable residual buckets; forecasting/reordering rolls all shorter-variant sales into the 30cm parent only · burn rate = adaptive recent/launch model with trajectory boost (hover the tag for breakdown) · click "show sales breakdown" above to verify exact deductions</div>';
   document.getElementById('invContent').innerHTML=h;
 }
 
