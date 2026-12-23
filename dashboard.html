@@ -327,14 +327,27 @@ const nm=s=>NM[s]||s;
 // Sushi is a permanent FINISHED-GOOD retail line. Each TREATS_SUSHI_* code is already
 // a standalone SKU as sold and MUST NOT be decomposed into ingredient/component SKUs.
 // Christmas bandanas + ADVENT_001 are seasonal. These finished goods stay outside the
-// raw-treat reorder / production-family engine; ADVENT_001 alone expands into treat
-// consumption because its 12-slot recipe is explicitly defined below.
+// raw-treat reorder / production-family engine. Raw sushi bundle codes expand only into
+// finished goods; ADVENT_001 expands into treats using its explicit 12-slot recipe.
 const PERMANENT_SUSHI_SKUS=new Set([
   'TREATS_SUSHI_001','TREATS_SUSHI_002','TREATS_SUSHI_003','TREATS_SUSHI_004','TREATS_SUSHI_005',
   'TREATS_SUSHI_006','TREATS_SUSHI_007','TREATS_SUSHI_008','TREATS_SUSHI_009','TREATS_SUSHI_010'
 ]);
 const XMAS_SEASONAL_SKUS=new Set(['BANDANA03_XMASCREAM','BANDANA04_XMASWINE','ADVENT_001']);
-const NON_TREAT_INVENTORY_SKUS=new Set([...PERMANENT_SUSHI_SKUS,...XMAS_SEASONAL_SKUS]);
+const SUSHI_ACCESSORY_SKUS=['TREATS_SUSHI_010','BANDANA03_XMASCREAM','BANDANA04_XMASWINE'];
+// Single source of truth: 10 five-piece combinations, each with four retail code variants.
+const SUSHI_BUNDLES=[
+  [6,2,4,1,3],[6,2,4,3,7],[6,2,4,1,7],[6,2,1,3,8],[6,2,4,7,8],
+  [6,4,1,5,9],[6,3,7,8,5],[6,4,1,8,9],[6,1,3,8,5],[2,3,8,5,9]
+].map(a=>a.map(n=>'TREATS_SUSHI_'+String(n).padStart(3,'0')));
+const SUSHI_BUNDLE_RECIPES=Object.fromEntries(SUSHI_BUNDLES.flatMap((pieces,i)=>{
+  const base='TREATS_SUSHIBUNDLE_'+String(i+1).padStart(3,'0');
+  const boxed=[...pieces,'TREATS_SUSHI_010'];
+  return [[base,[...pieces]],[base+'wbox',boxed],
+    [base+'wboxBANDANA03_XMASCREAM',[...boxed,'BANDANA03_XMASCREAM']],
+    [base+'wboxBANDANA04_XMASWINE',[...boxed,'BANDANA04_XMASWINE']]];
+}));
+const NON_TREAT_INVENTORY_SKUS=new Set([...PERMANENT_SUSHI_SKUS,...XMAS_SEASONAL_SKUS,...Object.keys(SUSHI_BUNDLE_RECIPES)]);
 
 // ─── Sushi finished-goods opening stock + PR allocations (07 Dec 2026) ───
 // These 9 sushi variants are standalone finished SKUs. Opening stock is the physical
@@ -396,7 +409,7 @@ function stockLedger(sku,dayData,openingQty,closingDate=null,openingPR=0){
     currentStock:Math.max(0,baseStock+confIn-pr-soldSince)};
 }
 function sushiLedger(sku){
-  return stockLedger(sku,salesByDay[sku]||{},SUSHI_OPENING_STOCK[sku]||0,null,sushiPrDeduction(sku));
+  return stockLedger(sku,salesByDay[sku]||{},SUSHI_OPENING_STOCK[sku]||0,null,sushiPrDeduction(sku)+sushiBandanaPrUsage(sku));
 }
 function sushiCurrentStock(sku){
   return sushiLedger(sku).currentStock;
@@ -904,33 +917,33 @@ let seaOrders=[{id:1,sku:'TREATS_SEAF_008',qty:2250,orderDate:'2026-04-17',eta:'
 {id:243,sku:'TREATS_CHICK_007',qty:3200,orderDate:'2026-11-02',eta:'2026-12-18',received:true,shipped:true,shipmentNo:'XW6709',note:'Freeze Dried Egg Yolk Cubes · 3.2kg · ordered 02/11 · SHIPPED SEA 13/11 · XW6709 · provisional +35d sea ETA 18/12 · received 11/12/2026'},
 {id:247,sku:'TREATS_DUCK_002',qty:20,orderDate:'2026-11-04',eta:'2026-12-18',received:true,shipped:true,shipmentNo:'XW6709',note:'Air Dried Duck Leg (Confit) · 20 pcs · ordered 04/11 · SHIPPED SEA 13/11 · XW6709 · provisional +35d sea ETA 18/12 · received 11/12/2026'},
 {id:248,sku:'TREATS_SEAF_013',qty:3000,orderDate:'2026-11-04',eta:'2026-12-18',received:true,shipped:true,shipmentNo:'XW6709',note:'Air Dried Cod Fish Skin (Rolls) · 3kg · ordered 04/11 · SHIPPED SEA 13/11 · XW6709 · provisional +35d sea ETA 18/12 · received 11/12/2026'}
-,{id:250,sku:'TREATS_FRVG_002',qty:4000,orderDate:'2026-11-10',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Freeze Dried Blueberries · 4kg · ordered 10/11 · SHIPPED SEA 01/12 · XW6825 · manufacturing complete before dispatch · +35d sea ETA 05/01/2027'},{id:251,sku:'TREATS_FRVG_005',qty:4000,orderDate:'2026-11-10',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Freeze Dried Brussels Sprouts · 4kg · ordered 10/11 · SHIPPED SEA 01/12 · XW6825 · manufacturing complete before dispatch · +35d sea ETA 05/01/2027'},{id:252,sku:'TREATS_SEAF_002',qty:13500,orderDate:'2026-11-10',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6792',note:'Freeze Dried Prawn · 13.5kg · ordered 10/11 · SHIPPED SEA 25/11 · XW6792 · Revised forwarder ETA 18/12/2026 (updated 15/12; previously 30/12)'},{id:253,sku:'TREATS_FRVG_006',qty:21888,orderDate:'2026-11-10',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6723',note:'Air Dried Sweet Potato Strips · 21.888kg · ordered 10/11 · SHIPPED SEA 13/11 · XW6723 · provisional +35d sea ETA 18/12'},{id:254,sku:'TREATS_FRVG_004_cubes',qty:2500,orderDate:'2026-11-10',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6723',note:'Freeze Dried Purple Sweet Potato Cubes · 2.5kg · ordered 10/11 · SHIPPED SEA 13/11 · XW6723 · provisional +35d sea ETA 18/12'},{id:255,sku:'TREATS_OSTR_001',qty:14,orderDate:'2026-11-10',eta:'2026-12-25',received:false,shipped:false,note:'Air Dried Ostrich Big Bone · 14 pcs · ordered 10/11 · PENDING SEA SHIPMENT · +10d manufacturing +35d sea · provisional ETA 25/12'},{id:258,sku:'TREATS_NOVLQUAIL_001',qty:1500,orderDate:'2026-11-10',eta:'2026-12-15',received:false,shipped:false,note:'Freeze Dried Quail Egg Yolk · 1.5kg · ordered 10/11 · PENDING SEA SHIPMENT · provisional +35d sea ETA 15/12'},
+,{id:250,sku:'TREATS_FRVG_002',qty:4000,orderDate:'2026-11-10',eta:'2027-01-05',received:true,shipped:true,receivedQty:4000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Blueberries · 4kg · ordered 10/11 · SHIPPED SEA 01/12 · XW6825 · manufacturing complete before dispatch · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 4000 g'},{id:251,sku:'TREATS_FRVG_005',qty:4000,orderDate:'2026-11-10',eta:'2027-01-05',received:true,shipped:true,receivedQty:4000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Brussels Sprouts · 4kg · ordered 10/11 · SHIPPED SEA 01/12 · XW6825 · manufacturing complete before dispatch · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 4000 g'},{id:252,sku:'TREATS_SEAF_002',qty:13500,orderDate:'2026-11-10',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6792',note:'Freeze Dried Prawn · 13.5kg · ordered 10/11 · SHIPPED SEA 25/11 · XW6792 · Revised forwarder ETA 18/12/2026 (updated 15/12; previously 30/12)'},{id:253,sku:'TREATS_FRVG_006',qty:21888,orderDate:'2026-11-10',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6723',note:'Air Dried Sweet Potato Strips · 21.888kg · ordered 10/11 · SHIPPED SEA 13/11 · XW6723 · provisional +35d sea ETA 18/12'},{id:254,sku:'TREATS_FRVG_004_cubes',qty:2500,orderDate:'2026-11-10',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6723',note:'Freeze Dried Purple Sweet Potato Cubes · 2.5kg · ordered 10/11 · SHIPPED SEA 13/11 · XW6723 · provisional +35d sea ETA 18/12'},{id:255,sku:'TREATS_OSTR_001',qty:14,orderDate:'2026-11-10',eta:'2026-12-25',received:false,shipped:false,note:'Air Dried Ostrich Big Bone · 14 pcs · ordered 10/11 · PENDING SEA SHIPMENT · +10d manufacturing +35d sea · provisional ETA 25/12'},{id:258,sku:'TREATS_NOVLQUAIL_001',qty:1500,orderDate:'2026-11-10',eta:'2026-12-15',received:false,shipped:false,note:'Freeze Dried Quail Egg Yolk · 1.5kg · ordered 10/11 · PENDING SEA SHIPMENT · provisional +35d sea ETA 15/12'},
 {id:259,sku:'TREATS_CHICK_003',qty:25000,orderDate:'2026-11-13',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6792',note:'Freeze Dried Chicken Breast Cubes · 25kg · ordered 13/11 · SHIPPED SEA 25/11 · XW6792 · Revised forwarder ETA 18/12/2026 (updated 15/12; previously 30/12)'},
 {id:263,sku:'TREATS_SEAF_005_cubes',qty:7500,orderDate:'2026-11-17',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6792',note:'Freeze Dried Salmon Cubes · 7.5kg · ordered 17/11 · SHIPPED SEA 25/11 · XW6792 · Revised forwarder ETA 18/12/2026 (updated 15/12; previously 30/12)'},
 {id:264,sku:'TREATS_DUCK_010',qty:2500,orderDate:'2026-11-17',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6792',note:'Freeze Dried Duck Heart (Whole) · 2.5kg · ordered 17/11 · SHIPPED SEA 25/11 · XW6792 · Revised forwarder ETA 18/12/2026 (updated 15/12; previously 30/12)'},
 {id:265,sku:'TREATS_CHICK_009',qty:3500,orderDate:'2026-11-17',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6792',note:'Freeze Dried Chicken Heart (Whole) · 3.5kg · ordered 17/11 · SHIPPED SEA 25/11 · XW6792 · Revised forwarder ETA 18/12/2026 (updated 15/12; previously 30/12)'},
-{id:267,sku:'TREATS_FRVG_009',qty:3000,orderDate:'2026-11-18',eta:'2027-01-22',received:false,shipped:true,note:'Freeze Dried Green Beans · 3kg · ordered 18/11 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
+{id:267,sku:'TREATS_FRVG_009',qty:3000,orderDate:'2026-11-18',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Freeze Dried Green Beans · 3kg · ordered 18/11 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
 {id:268,sku:'TREATS_BEEF_007_small',qty:60,orderDate:'2026-11-18',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Beef Tendon (Small 12-18cm) · 60 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:269,sku:'TREATS_OSTR_001',qty:15,orderDate:'2026-11-18',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Ostrich Big Bone · 15 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
-{id:277,sku:'TREATS_SEAF_011',qty:5000,orderDate:'2026-11-20',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6792',note:'Freeze Dried Sardine · 5kg · ordered 20/11 FOR SEA · SHIPPED SEA 25/11 · XW6792 · Revised forwarder ETA 18/12/2026 (updated 15/12; previously 30/12)'},{id:278,sku:'TREATS_RABB_002',qty:50,orderDate:'2026-11-20',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Rabbit Front Leg · 50 pcs supplier replacement for lost XW6550 order 195 · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},{id:280,sku:'TREATS_SEAF_010',qty:60,orderDate:'2026-11-20',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Air Dried Baby Pomfret · 60 pcs · ordered 20/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · manufacturing complete before dispatch · +35d sea ETA 05/01/2027'},
-{id:281,sku:'TREATS_BEEF_010_jumbo',qty:10,orderDate:'2026-11-20',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Air Dried Cow Ear (XL) · 10 pcs · ordered 20/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · manufacturing complete before dispatch · +35d sea ETA 05/01/2027'},
+{id:277,sku:'TREATS_SEAF_011',qty:5000,orderDate:'2026-11-20',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6792',note:'Freeze Dried Sardine · 5kg · ordered 20/11 FOR SEA · SHIPPED SEA 25/11 · XW6792 · Revised forwarder ETA 18/12/2026 (updated 15/12; previously 30/12)'},{id:278,sku:'TREATS_RABB_002',qty:50,orderDate:'2026-11-20',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Rabbit Front Leg · 50 pcs supplier replacement for lost XW6550 order 195 · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},{id:280,sku:'TREATS_SEAF_010',qty:60,orderDate:'2026-11-20',eta:'2027-01-05',received:true,shipped:true,receivedQty:60,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Air Dried Baby Pomfret · 60 pcs · ordered 20/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · manufacturing complete before dispatch · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 60 pcs'},
+{id:281,sku:'TREATS_BEEF_010_jumbo',qty:10,orderDate:'2026-11-20',eta:'2027-01-05',received:true,shipped:true,receivedQty:10,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Air Dried Cow Ear (XL) · 10 pcs · ordered 20/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · manufacturing complete before dispatch · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 10 pcs'},
 {id:282,sku:'TREATS_BEEF_006_thick30',qty:25,orderDate:'2026-11-20',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Beef Pizzle (30cm Thick) · 25 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:283,sku:'TREATS_BEEF_006_thin30',qty:30,orderDate:'2026-11-20',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Beef Pizzle (30cm Thin) · 30 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:284,sku:'TREATS_BEEF_007_twirl',qty:72,orderDate:'2026-11-20',eta:'2026-12-18',received:false,shipped:true,shipmentNo:'XW6792',note:'Air Dried Beef Tendon (Twirl) · 72 pcs · ordered 20/11 FOR SEA · SHIPPED SEA 25/11 · XW6792 · Revised forwarder ETA 18/12/2026 (updated 15/12; previously 30/12)'},
-{id:285,sku:'TREATS_NOVLVENI_001',qty:2500,orderDate:'2026-11-20',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Freeze Dried Venison Cubes · 2.5kg · ordered 20/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027'},
-{id:286,sku:'TREATS_DUCK_007_flat',qty:75,orderDate:'2026-11-21',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Air Dried Duck Esophagus (Flat) · 75 pcs · ordered 21/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027'},
-{id:287,sku:'TREATS_FRVG_007',qty:2000,orderDate:'2026-11-21',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Freeze Dried Carrot Cubes · 2kg · ordered 21/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027'},
-{id:288,sku:'TREATS_BEEF_005',qty:248,orderDate:'2026-11-21',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Air Dried Cow Skin · 248 pcs · ordered 21/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027'},
-{id:289,sku:'TREATS_SEAF_008',qty:8000,orderDate:'2026-11-24',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Freeze Dried Cod Fish Cubes · 8kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027'},
-{id:290,sku:'TREATS_SEAF_005',qty:5000,orderDate:'2026-11-24',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Freeze Dried Salmon · 5kg of original 25kg order · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · 20kg balance included in XW6865'},{id:301,sku:'TREATS_SEAF_005',qty:25000,orderDate:'2026-11-24',eta:'2027-01-18',received:false,shipped:true,note:'Freeze Dried Salmon · 25 kg · Check quantity, 20 kg remaining after XW6825 plus 5 kg above original order · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
-{id:291,sku:'TREATS_SEAF_009',qty:5000,orderDate:'2026-11-24',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Freeze Dried Tuna Cubes · 5kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027'},
-{id:292,sku:'TREATS_NOVLQUAIL_001',qty:3000,orderDate:'2026-11-24',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Freeze Dried Quail Egg Yolk · 3kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027'},
-{id:293,sku:'TREATS_BEEF_006_braid30',qty:18,orderDate:'2026-11-24',eta:'2027-01-22',received:false,shipped:true,note:'Air Dried Beef Pizzle (30cm TRIPLE Braided) · 18 pcs · ordered 24/11 FOR SEA · 30cm parent purchasing SKU for cut-stock family · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
+{id:285,sku:'TREATS_NOVLVENI_001',qty:2500,orderDate:'2026-11-20',eta:'2027-01-05',received:true,shipped:true,receivedQty:2500,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Venison Cubes · 2.5kg · ordered 20/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 2500 g'},
+{id:286,sku:'TREATS_DUCK_007_flat',qty:75,orderDate:'2026-11-21',eta:'2027-01-05',received:true,shipped:true,receivedQty:65,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Air Dried Duck Esophagus (Flat) · 75 pcs · ordered 21/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 65 pcs · Short 10 pcs · Supplier owes 10 pcs; replacement pending next order (s345), ETA not confirmed'},
+{id:287,sku:'TREATS_FRVG_007',qty:2000,orderDate:'2026-11-21',eta:'2027-01-05',received:true,shipped:true,receivedQty:2000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Carrot Cubes · 2kg · ordered 21/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 2000 g'},
+{id:288,sku:'TREATS_BEEF_005',qty:248,orderDate:'2026-11-21',eta:'2027-01-05',received:true,shipped:true,receivedQty:282,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Air Dried Cow Skin · 248 pcs · ordered 21/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 282 pcs · Extra 34 pcs received'},
+{id:289,sku:'TREATS_SEAF_008',qty:8000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:8000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Cod Fish Cubes · 8kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 8000 g'},
+{id:290,sku:'TREATS_SEAF_005',qty:5000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:5000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Salmon · 5kg of original 25kg order · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · 20kg balance included in XW6865 · RECEIVED 23/12/2026: 5000 g'},{id:301,sku:'TREATS_SEAF_005',qty:25000,orderDate:'2026-11-24',eta:'2027-01-18',received:false,shipped:true,note:'Freeze Dried Salmon · 25 kg · Check quantity, 20 kg remaining after XW6825 plus 5 kg above original order · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
+{id:291,sku:'TREATS_SEAF_009',qty:5000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:4500,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Tuna Cubes · 5kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 4500 g · Short 500 g'},
+{id:292,sku:'TREATS_NOVLQUAIL_001',qty:3000,orderDate:'2026-11-24',eta:'2027-01-05',received:true,shipped:true,receivedQty:2950,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Quail Egg Yolk · 3kg · ordered 24/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 2950 g · Short 50 g'},
+{id:293,sku:'TREATS_BEEF_006_braid30',qty:18,orderDate:'2026-11-24',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Air Dried Beef Pizzle (30cm TRIPLE Braided) · 18 pcs · ordered 24/11 FOR SEA · 30cm parent purchasing SKU for cut-stock family · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
 {id:294,sku:'TREATS_PORK_006_braid30',qty:14,orderDate:'2026-11-24',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Pork Pizzle (Braid 30cm) · 14 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:297,sku:'TREATS_BEEF_006_twist30',qty:8,orderDate:'2026-11-27',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Beef Pizzle (30cm DOUBLE Twist) · 8 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:298,sku:'TREATS_BEEF_006_thick30',qty:10,orderDate:'2026-11-27',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Beef Pizzle (30cm Thick) · 10 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:299,sku:'TREATS_FRVG_011',qty:2000,orderDate:'2026-11-27',eta:'2027-01-18',received:false,shipped:true,note:'Freeze Dried Broccoli · 2kg · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
-{id:300,sku:'TREATS_NOVLQUAIL_002',qty:2000,orderDate:'2026-11-27',eta:'2027-01-05',received:false,shipped:true,shipmentNo:'XW6825',note:'Freeze Dried Whole Quail · 2kg · ordered 27/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027'},
+{id:300,sku:'TREATS_NOVLQUAIL_002',qty:2000,orderDate:'2026-11-27',eta:'2027-01-05',received:true,shipped:true,receivedQty:2000,receivedDate:'2026-12-23',shipmentNo:'XW6825',note:'Freeze Dried Whole Quail · 2kg · ordered 27/11 FOR SEA · SHIPPED SEA 01/12 · XW6825 · +35d sea ETA 05/01/2027 · RECEIVED 23/12/2026: 2000 g'},
 {id:302,sku:'TREATS_RABB_001_wofur',qty:1000,orderDate:'2026-12-01',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Rabbit Ear (Without Fur) · 1 kg remaining assuming 1 kg received via XW6846 / XW6847 counts toward 2 kg · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:306,sku:'TREATS_DUCK_002',qty:28,orderDate:'2026-12-02',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Duck Leg (Confit) · 28 pcs · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:307,sku:'TREATS_FRVG_004_cubes',qty:2500,orderDate:'2026-12-02',eta:'2027-01-18',received:false,shipped:true,note:'Freeze Dried Purple Sweet Potato Cubes · 2.5kg · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
@@ -938,29 +951,31 @@ let seaOrders=[{id:1,sku:'TREATS_SEAF_008',qty:2250,orderDate:'2026-04-17',eta:'
 {id:309,sku:'TREATS_FRVG_006',qty:24000,orderDate:'2026-12-02',eta:'2027-01-18',received:false,shipped:true,note:'Air Dried Sweet Potato Strips · 24kg · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:311,sku:'TREATS_FRVG_012',qty:1000,orderDate:'2026-12-07',eta:'2027-01-18',received:false,shipped:true,note:'Freeze Dried Kale · 1kg · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',shipmentNo:'XW6865'},
 {id:313,sku:'TREATS_CHICK_009',orderDate:'2026-12-01',note:'Freeze Dried Chicken Heart (Whole) · 1 kg balance from air order 305 · SHIPPED SEA 14/12/2026 · XW6865 · 35d sea ETA 18/01/2027',qty:1000,eta:'2027-01-18',received:false,shipped:true,shipmentNo:'XW6865'},
-{id:314,sku:'TREATS_SEAF_004',qty:13000,orderDate:'2026-12-14',eta:'2027-01-22',received:false,shipped:true,note:'Shishamo (FD) · 13000 g · ordered 14/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:315,sku:'TREATS_CHICK_007',qty:4800,orderDate:'2026-12-14',eta:'2027-01-22',received:false,shipped:true,note:'Freeze Dried Egg Yolk Cubes · 4800 g · ordered 14/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:316,sku:'TREATS_CHICK_003',qty:40000,orderDate:'2026-12-14',eta:'2027-01-22',received:false,shipped:true,note:'Chicken Breast Cubes (FD) · 40000 g · ordered 14/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:317,sku:'TREATS_CHICK_004',qty:20000,orderDate:'2026-12-14',eta:'2027-01-22',received:false,shipped:true,note:'Chicken Breast Fillet (FD) · 20000 g · ordered 14/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:318,sku:'TREATS_RABB_004',qty:1000,orderDate:'2026-12-14',eta:'2027-01-22',received:false,shipped:true,note:'Freeze Dried Rabbit Heart · 1000 g · ordered 14/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:319,sku:'TREATS_SEAF_008',qty:10000,orderDate:'2026-12-14',eta:'2027-01-22',received:false,shipped:true,note:'Cod Fish Cubes (FD) · 10000 g · ordered 14/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:320,sku:'TREATS_DUCK_001',qty:80000,orderDate:'2026-12-14',eta:'2027-01-18',received:false,shipped:false,note:'Duck Jerky (AD) · 80000 g · ordered 14/12/2026 · PENDING SEA SHIPMENT · 35d sea · provisional ETA 18/01/2027'},
-{id:321,sku:'TREATS_FRVG_008',qty:2000,orderDate:'2026-12-14',eta:'2027-01-28',received:false,shipped:false,note:'Freeze Dried Bell Peppers Slices · 2000 g · ordered 14/12/2026 · PENDING SEA SHIPMENT · 10d manufacturing + 35d sea · provisional ETA 28/01/2027'},
+{id:314,sku:'TREATS_SEAF_004',qty:13000,orderDate:'2026-12-14',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Shishamo (FD) · 13000 g · ordered 14/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:315,sku:'TREATS_CHICK_007',qty:4800,orderDate:'2026-12-14',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Freeze Dried Egg Yolk Cubes · 4800 g · ordered 14/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:316,sku:'TREATS_CHICK_003',qty:40000,orderDate:'2026-12-14',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Chicken Breast Cubes (FD) · 40000 g · ordered 14/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:317,sku:'TREATS_CHICK_004',qty:20000,orderDate:'2026-12-14',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Chicken Breast Fillet (FD) · 20000 g · ordered 14/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:318,sku:'TREATS_RABB_004',qty:1000,orderDate:'2026-12-14',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Freeze Dried Rabbit Heart · 1000 g · ordered 14/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:319,sku:'TREATS_SEAF_008',qty:10000,orderDate:'2026-12-14',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Cod Fish Cubes (FD) · 10000 g · ordered 14/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:320,sku:'TREATS_DUCK_001',qty:80000,orderDate:'2026-12-14',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Duck Jerky (AD) · 80000 g · ordered 14/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:321,sku:'TREATS_FRVG_008',qty:2000,orderDate:'2026-12-14',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Freeze Dried Bell Peppers Slices · 2000 g · ordered 14/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
 
-{id:324,sku:'TREATS_CHICK_006',qty:15000,orderDate:'2026-12-14',eta:'2027-01-18',received:false,shipped:false,note:'Air Dried Chicken Jerky · 15000 g · ordered 14/12/2026 · PENDING SEA SHIPMENT · 35d sea · provisional ETA 18/01/2027'},
-{id:327,sku:'TREATS_FRVG_001',qty:5000,orderDate:'2026-12-15',eta:'2027-01-29',received:false,shipped:false,note:'Strawberry (FD) · 5000 g · ordered 15/12/2026 · PENDING SEA SHIPMENT · 10d manufacturing + 35d sea · provisional ETA 29/01/2027'},
+{id:324,sku:'TREATS_CHICK_006',qty:15000,orderDate:'2026-12-14',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Air Dried Chicken Jerky · 15000 g · ordered 14/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:327,sku:'TREATS_FRVG_001',qty:5000,orderDate:'2026-12-15',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Strawberry (FD) · 5000 g · ordered 15/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
 {id:328,sku:'TREATS_SUSHI_008',qty:70,orderDate:'2026-12-15',eta:'2027-01-29',received:false,shipped:false,note:'ZUWAIGANI Snow Crab Leg Sushi · 70 pcs · ordered 15/12/2026 · PENDING SEA SHIPMENT · 10d manufacturing + 35d sea · provisional ETA 29/01/2027'},
 {id:329,sku:'TREATS_SUSHI_003',qty:60,orderDate:'2026-12-15',eta:'2027-01-29',received:false,shipped:false,note:'GYU Beef Sushi · 60 pcs · ordered 15/12/2026 · PENDING SEA SHIPMENT · 10d manufacturing + 35d sea · provisional ETA 29/01/2027'},
 {id:330,sku:'TREATS_SUSHI_001',qty:30,orderDate:'2026-12-15',eta:'2027-01-29',received:false,shipped:false,note:'HOTATE Scallop Sushi · 30 pcs · ordered 15/12/2026 · PENDING SEA SHIPMENT · 10d manufacturing + 35d sea · provisional ETA 29/01/2027'},
 {id:331,sku:'TREATS_SUSHI_006',qty:70,orderDate:'2026-12-15',eta:'2027-01-29',received:false,shipped:false,note:'SAMON Salmon Sushi · 70 pcs · ordered 15/12/2026 · PENDING SEA SHIPMENT · 10d manufacturing + 35d sea · provisional ETA 29/01/2027'},
 {id:332,sku:'TREATS_SUSHI_002',qty:50,orderDate:'2026-12-15',eta:'2027-01-29',received:false,shipped:false,note:'MAGURO Tuna Sushi · 50 pcs · ordered 15/12/2026 · PENDING SEA SHIPMENT · 10d manufacturing + 35d sea · provisional ETA 29/01/2027'},
-{id:338,sku:'TREATS_CHICK_009',qty:5000,orderDate:'2026-12-15',eta:'2027-01-22',received:false,shipped:true,note:'Freeze Dried Chicken Heart (Whole) · 5000 g · ordered 15/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:339,sku:'TREATS_BEEF_007_twirl',qty:72,orderDate:'2026-12-15',eta:'2027-01-22',received:false,shipped:true,note:'Air Dried Beef Tendon (Twirl) · 72 pcs · ordered 15/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:340,sku:'TREATS_SEAF_005_cubes',qty:10000,orderDate:'2026-12-15',eta:'2027-01-22',received:false,shipped:true,note:'Freeze Dried Salmon Cubes · 10000 g · ordered 15/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:341,sku:'TREATS_SEAF_011',qty:7000,orderDate:'2026-12-15',eta:'2027-01-19',received:false,shipped:false,note:'Freeze Dried Sardine · 7000 g · ordered 15/12/2026 · PENDING SEA SHIPMENT · 35d sea · provisional ETA 19/01/2027'},
-{id:342,sku:'TREATS_RABB_001',qty:8000,orderDate:'2026-12-16',eta:'2027-01-22',received:false,shipped:true,note:'Air Dried Rabbit Ear (With Fur) · 8000 g · ordered 16/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:343,sku:'TREATS_RABB_001_wofur',qty:1500,orderDate:'2026-12-16',eta:'2027-01-22',received:false,shipped:true,note:'Rabbit Ear (Without Fur) · 1500 g · ordered 16/12/2026 · SEA SHIPMENT ARRANGED/SHIPPED 18/12/2026 · shipment reference not supplied · manufacturing complete · provisional +35d sea ETA 22/01/2027'},
-{id:344,sku:'TREATS_SEAF_007',qty:40,orderDate:'2026-12-16',eta:'2027-01-30',received:false,shipped:false,note:'Freeze Dried Giant Squid Legs · 40 pcs · ordered 16/12/2026 · PENDING SEA SHIPMENT · 10d manufacturing + 35d sea · provisional ETA 30/01/2027'}];
+{id:338,sku:'TREATS_CHICK_009',qty:5000,orderDate:'2026-12-15',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Freeze Dried Chicken Heart (Whole) · 5000 g · ordered 15/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:339,sku:'TREATS_BEEF_007_twirl',qty:72,orderDate:'2026-12-15',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Air Dried Beef Tendon (Twirl) · 72 pcs · ordered 15/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:340,sku:'TREATS_SEAF_005_cubes',qty:10000,orderDate:'2026-12-15',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Freeze Dried Salmon Cubes · 10000 g · ordered 15/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:341,sku:'TREATS_SEAF_011',qty:7000,orderDate:'2026-12-15',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Freeze Dried Sardine · 7000 g · ordered 15/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:342,sku:'TREATS_RABB_001',qty:8000,orderDate:'2026-12-16',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Air Dried Rabbit Ear (With Fur) · 8000 g · ordered 16/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:343,sku:'TREATS_RABB_001_wofur',qty:1500,orderDate:'2026-12-16',eta:'2027-01-27',received:false,shipped:true,shipmentNo:'XW6918',note:'Rabbit Ear (Without Fur) · 1500 g · ordered 16/12/2026 · SHIPPED SEA 23/12/2026 · XW6918 · manufacturing complete · provisional +35d sea ETA 27/01/2027'},
+{id:344,sku:'TREATS_SEAF_007',qty:40,orderDate:'2026-12-16',eta:'2027-01-30',received:false,shipped:false,note:'Freeze Dried Giant Squid Legs · 40 pcs · ordered 16/12/2026 · PENDING SEA SHIPMENT · 10d manufacturing + 35d sea · provisional ETA 30/01/2027'},
+{id:345,sku:'TREATS_DUCK_007_flat',qty:10,orderDate:'2026-12-23',eta:'',received:false,shipped:false,replacementFor:'s286',note:'Air Dried Duck Esophagus (Flat) · 10 pcs balance from XW6825 short receipt · supplier owes / will send with next order · not dispatched; ETA TBD · no additional purchase'}
+];
 let airOrders=[{id:103,sku:'TREATS_FRVG_005',qty:500,orderDate:'2026-05-11',eta:'2026-05-22',received:true,shipped:true,note:'air ETA 22/05 · rcvd 18/05 (early)'},{id:104,sku:'TREATS_CHICK_003',qty:4000,orderDate:'2026-05-11',eta:'2026-05-22',received:true,shipped:true,note:'air ETA 22/05 · rcvd 18/05 (early)'},{id:105,sku:'TREATS_FRVG_001',qty:1500,orderDate:'2026-05-11',eta:'2026-05-22',received:false,shipped:true,note:'air ETA 22/05'},{id:106,sku:'TREATS_SEAF_009',qty:1500,orderDate:'2026-05-14',eta:'2026-05-22',received:true,shipped:true,note:'air ETA 22/05 — short-ship recovery · rcvd 21/05'},{id:107,sku:'TREATS_DUCK_004',qty:2000,orderDate:'2026-05-15',eta:'2026-05-25',received:true,shipped:true,note:'new air order 15/05 · rcvd 21/05'},{id:108,sku:'TREATS_SEAF_004',qty:1600,orderDate:'2026-05-15',eta:'2026-05-25',received:true,shipped:true,note:'new air order 15/05 · rcvd 21/05'},{id:109,sku:'TREATS_SEAF_008',qty:1000,orderDate:'2026-05-15',eta:'2026-05-25',received:true,shipped:true,note:'new air order 15/05 · rcvd 21/05'},{id:110,sku:'TREATS_OSTR_001',qty:20,orderDate:'2026-05-18',eta:'2026-05-28',received:false,shipped:true,note:'new air order 18/05'},{id:111,sku:'TREATS_FRVG_001',qty:2500,orderDate:'2026-05-18',eta:'2026-05-28',received:false,shipped:true,note:'new air order 18/05'},{id:112,sku:'TREATS_RABB_002',qty:25,orderDate:'2026-05-20',eta:'2026-06-06',received:true,shipped:true,note:'Air Dried Rabbit Front Leg · 25 pcs air · RECEIVED & logged in InventoryLog 05/06'},{id:113,sku:'TREATS_SEAF_002',qty:2200,orderDate:'2026-05-18',eta:'2026-05-28',received:false,shipped:true,note:'new air order 18/05'},{id:114,sku:'TREATS_CHICK_003',qty:4000,orderDate:'2026-05-21',eta:'2026-05-31',received:false,shipped:true,note:'2nd air bridge ordered 21/05'},{id:115,sku:'TREATS_SEAF_008',qty:2000,orderDate:'2026-06-02',eta:'2026-06-05',received:false,shipped:true,note:'new air order · ETA 05/06'},{id:116,sku:'TREATS_SEAF_001',qty:1080,orderDate:'2026-06-02',eta:'2026-06-05',received:false,shipped:true,note:'new air order · ETA 05/06 · listed as Salmon Tail Bone, mapped to Salmon Tail (SEAF_001)'},{id:117,sku:'TREATS_RABB_001',qty:3000,orderDate:'2026-06-02',eta:'2026-06-05',received:false,shipped:true,note:'new air order · ETA 05/06'},{id:118,sku:'TREATS_FRVG_005',qty:1200,orderDate:'2026-06-02',eta:'2026-06-05',received:false,shipped:true,note:'new air order · ETA 05/06'},{id:119,sku:'TREATS_FRVG_004',qty:4000,orderDate:'2026-06-02',eta:'2026-06-22',received:true,shipped:true,note:'air bridge placed 02/06 · received 26/06 (logged in app InventoryLog; stock comes from the sheet, not baked here)'},{id:120,sku:'TREATS_SEAF_009',qty:1000,orderDate:'2026-06-02',eta:'2026-06-12',received:false,shipped:true,note:'air placed 02/06 · +10d air'},{id:121,sku:'TREATS_FRVG_003',qty:4500,orderDate:'2026-06-02',eta:'2026-06-19',received:false,shipped:true,note:'air bridge placed 02/06 · separate batch +7d mfr +10d air'},{id:122,sku:'TREATS_BEEF_005',qty:46,orderDate:'2026-06-08',eta:'2026-06-18',received:false,shipped:true,note:'Air Dried Cow Skin · 46 pcs · air placed 08/06 · +10d air'},{id:123,sku:'TREATS_RABB_001',qty:4000,orderDate:'2026-06-08',eta:'2026-06-18',received:false,shipped:true,note:'Air Dried Rabbit Ear (With Fur) · air placed 08/06 · +10d air'},{id:124,sku:'TREATS_SEAF_001',qty:1200,orderDate:'2026-06-08',eta:'2026-06-18',received:false,shipped:true,note:'Air Dried Salmon Tail (Bone) · air placed 08/06 · +10d air'},{id:125,sku:'TREATS_SEAF_005',qty:5000,orderDate:'2026-06-10',eta:'2026-06-20',received:true,shipped:true,note:'Freeze Dried Salmon · 5kg air (placed 10/06) · RECEIVED & logged via Log Actions · reconciled & CLOSED 22/08 (auto-match blocked: dup 5kg air qty w/ id:136)'},{id:126,sku:'TREATS_DUCK_003',qty:6000,orderDate:'2026-06-10',eta:'2026-06-20',received:false,shipped:true,note:'Freeze Dried Duck Breast Cubes · 6kg air placed 10/06 · +10d air'},{id:127,sku:'TREATS_SEAF_002',qty:1200,orderDate:'2026-06-12',eta:'2026-06-25',received:false,shipped:true,note:'Freeze Dried Prawn · air placed 12/06 · +10d air · revised eta 25/06'},{id:128,sku:'TREATS_SEAF_009',qty:1000,orderDate:'2026-06-12',eta:'2026-06-25',received:false,shipped:true,note:'Freeze Dried Tuna Cubes · 1kg air placed 12/06 · +10d air (1 of 2 separate orders) · revised eta 25/06'},{id:129,sku:'TREATS_BEEF_005',qty:76,orderDate:'2026-06-12',eta:'2026-06-25',received:false,shipped:true,note:'Air Dried Cow Skin · 76 pcs · air placed 12/06 · +10d air · revised eta 25/06'},{id:130,sku:'TREATS_SEAF_009',qty:1000,orderDate:'2026-06-12',eta:'2026-06-25',received:false,shipped:true,note:'Freeze Dried Tuna Cubes · 1kg air placed 12/06 · +10d air (2 of 2 separate orders) · revised eta 25/06'},{id:131,sku:'TREATS_CHICK_006',qty:2000,orderDate:'2026-06-23',eta:'2026-07-03',received:false,shipped:true,note:'Air Dried Chicken Jerky · 2kg air order 23/06 · +10d air'},{id:132,sku:'TREATS_SEAF_007',qty:60,orderDate:'2026-06-23',eta:'2026-07-13',received:true,shipped:true,note:'Freeze Dried Giant Squid Legs · 60 pcs air order 23/06 · +20d (10d air + 10d mfr)· CLOSED 23/07 — cleared from pending inbound so it stops forcing a phantom re-order; stock comes from the sheet InventoryLog, not baked here'},{id:133,sku:'TREATS_SEAF_004',qty:2400,orderDate:'2026-06-23',eta:'2026-07-03',received:false,shipped:true,note:'Freeze Dried Shishamo · 2.4kg air order 23/06 · +10d air'},{id:59,sku:'TREATS_SEAF_007',qty:25,orderDate:'2026-06-17',eta:'2026-07-01',received:true,shipped:true,note:'Giant Squid Legs · 25 pcs · CONVERTED sea→air, out 26/06 · eta 01/07 (was sea 29/07) — pulls the front restock forward to shrink the OOS gap · CLOSED 23/07 — cleared from pending inbound so it stops forcing a phantom re-order; stock comes from the sheet InventoryLog, not baked here'},{id:134,sku:'TREATS_FRVG_004',qty:1000,orderDate:'2026-06-26',eta:'2026-06-29',received:false,shipped:true,note:'Freeze Dried Purple Sweet Potato · 1kg air · arriving 29/06'},{id:135,sku:'TREATS_SEAF_004',qty:1000,orderDate:'2026-06-30',eta:'2026-07-10',received:false,shipped:true,note:'Freeze Dried Shishamo · 1kg air · pulled from 18kg sea order id:78 · +10d air'},{id:136,sku:'TREATS_SEAF_005',qty:5000,orderDate:'2026-06-30',eta:'2026-07-10',received:true,shipped:true,note:'Freeze Dried Salmon · 5kg air (order 30/06) · RECEIVED & logged via Log Actions · reconciled & CLOSED 22/08 (auto-match blocked: dup 5kg air qty w/ id:125)'},{id:138,sku:'TREATS_DUCK_003',qty:5000,orderDate:'2026-07-03',eta:'2026-07-13',received:false,shipped:true,note:'Freeze Dried Duck Breast Cubes · 5kg air bridge placed 03/07 · +10d air · bridges the 20kg sea (id:70, eta 23/07)'},{id:145,sku:'TREATS_FRVG_001',qty:1500,orderDate:'2026-07-06',eta:'2026-07-26',received:false,shipped:true,note:'Freeze Dried Strawberry · 1.5kg air · placed 06/07 · +10d mfr +10d air · bridges 4.5kg sea (id:66, eta 03/08)'},{id:146,sku:'TREATS_FRVG_003',qty:7000,orderDate:'2026-07-06',eta:'2026-07-26',received:false,shipped:true,note:'Freeze Dried Pumpkin · 7kg air · placed 06/07 · +10d mfr +10d air · bridges 13kg sea (id:65, eta 03/08)'},{id:147,sku:'TREATS_SEAF_001',qty:1560,orderDate:'2026-07-06',eta:'2026-07-16',received:false,shipped:true,shipmentNo:'XW5947-SIN',note:'Air Dried Salmon Tail Bone · 1.56kg air · placed 06/07 · +10d air · bridges OOS ahead of 4.2kg sea (id:64, HDL33253-SIN eta 29/07) · XW5947-SIN · eta 16/07'},{id:148,sku:'TREATS_DUCK_003',qty:3000,orderDate:'2026-07-06',eta:'2026-07-16',received:false,shipped:true,shipmentNo:'XW5947-SIN',note:'Freeze Dried Duck Breast Cubes · 3kg air · placed 06/07 · +10d air · XW5947-SIN · eta 16/07'},{id:149,sku:'TREATS_FRVG_002',qty:1000,orderDate:'2026-07-06',eta:'2026-07-16',received:false,shipped:true,shipmentNo:'XW5947-SIN',note:'Freeze Dried Blueberries · 1kg air · placed 06/07 · ready stock, +10d air (no mfr) · XW5947-SIN · eta 16/07'},{id:150,sku:'TREATS_SEAF_008',qty:2000,orderDate:'2026-07-06',eta:'2026-07-16',received:false,shipped:true,shipmentNo:'XW5947-SIN',note:'Freeze Dried Cod Fish Cubes · 2kg air · placed 06/07 · +10d air · XW5947-SIN · eta 16/07'},{id:156,sku:'TREATS_SEAF_002',qty:2000,orderDate:'2026-07-14',eta:'2026-07-24',received:false,shipped:true,note:'Freeze Dried Prawn · 2kg air · placed 14/07 · +10d air'},{id:157,sku:'TREATS_DUCK_001',qty:5000,orderDate:'2026-07-14',eta:'2026-07-24',received:true,shipped:true,note:'Air Dried Duck Jerky · 5kg air · +10d air · RECEIVED & logged in InventoryLog 23/07'},{id:158,sku:'TREATS_FRVG_005',qty:400,orderDate:'2026-07-14',eta:'2026-07-31',received:false,shipped:true,note:'Freeze Dried Brussels Sprout · 0.4kg air · placed 14/07 · +7d mfr +10d air'},{id:168,sku:'TREATS_CHICK_004',qty:3500,orderDate:'2026-08-21',eta:'2026-08-21',received:true,shipped:true,note:'Freeze Dried Chicken Breast Fillet · 3.5kg air · bridge for CHICK_004 demand surge · RECEIVED 3.5kg & logged in InventoryLog · CLOSED (cleared from pending inbound; stock from InventoryLog)'},{id:176,sku:'TREATS_BEEF_004_Large',qty:10,orderDate:'2026-08-22',eta:'2026-09-01',received:false,shipped:true,note:'Air Dried Beef Bone Leg Chew (Large) · 10 pcs air · placed 22/08 · +10d air'},{id:186,sku:'TREATS_DUCK_002',qty:12,orderDate:'2026-09-11',eta:null,received:false,shipped:true,shipmentNo:'XW6381',note:'Air Dried Duck Leg (Confit) · 12 pcs air bridge · XW6381 · SHIPPED · XW6381 · exact ETA pending; forecast uses provisional +10d air ETA until updated'},{id:187,sku:'TREATS_CHICK_004',qty:7500,orderDate:'2026-09-11',eta:null,received:false,shipped:true,shipmentNo:'XW6371',note:'Freeze Dried Chicken Breast Fillet · 7.5kg air bridge · XW6371 · SHIPPED · XW6371 · exact ETA pending; forecast uses provisional +10d air ETA until updated'},{id:215,sku:'TREATS_PORK_006_dnut',qty:36,orderDate:'2026-10-22',eta:'2026-11-07',received:false,shipped:true,shipmentNo:'XW6614',note:'Air Dried Pork Pizzle (Donuts) · 36 pcs · originally ordered 22/10 for sea · switched to AIR · XW6614 · arranged/shipped 28/10 · provisional +10d air ETA 07/11 · new-launch replenishment'},
 {id:238,sku:'TREATS_DUCK_007_flat',qty:25,orderDate:'2026-10-30',eta:'2026-11-09',received:false,shipped:false,note:'Air Dried Duck Esophagus (Flat) · 25 pcs · ordered 30/10 · PENDING AIR SHIPMENT · provisional +10d air ETA 09/11 · separate from existing 50 pcs sea order id 221'},
 {id:244,sku:'TREATS_RABB_005',qty:2000,orderDate:'2026-11-02',eta:'2026-11-14',received:false,shipped:true,note:'Freeze Dried Rabbit Liver · 2kg · ordered 02/11 · AIR arranged 04/11 · provisional +10d air ETA from dispatch 14/11'},
@@ -1033,7 +1048,21 @@ let rcvLogs=[
   // arrived but NOT pre-recorded as orders — standalone receipts
   {sku:'TREATS_SEAF_005',qty:500,date:'2026-06-23',time:new Date('2026-06-23').getTime(),uuid:'seed-rcv-23jun-extra-seaf005'},
   {sku:'TREATS_BEEF_004_Large',qty:11,date:'2026-06-23',time:new Date('2026-06-23').getTime(),uuid:'seed-rcv-23jun-extra-beef004lg'},
-  {sku:'TREATS_FRVG_006',qty:2300,date:'2026-06-23',time:new Date('2026-06-23').getTime(),uuid:'seed-rcv-23jun-extra-frvg006'}
+  {sku:'TREATS_FRVG_006',qty:2300,date:'2026-06-23',time:new Date('2026-06-23').getTime(),uuid:'seed-rcv-23jun-extra-frvg006'},
+  // 23 Dec 2026 actual receipts, XW6825 (same UUIDs as InventoryLog)
+  {sku:'TREATS_NOVLQUAIL_002',qty:2000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'48fa55a1-0644-4a42-9f6c-843514af31b2',linkedOrderId:'s300'},
+  {sku:'TREATS_SEAF_008',qty:8000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'2d7c21d9-8dab-4ebb-9ebb-46d85675c33f',linkedOrderId:'s289'},
+  {sku:'TREATS_SEAF_005',qty:5000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'11317b3a-005c-4477-82e3-d1ee4e3f8a84',linkedOrderId:'s290'},
+  {sku:'TREATS_SEAF_009',qty:4500,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'6152d1cd-3d14-456f-9051-5f82bbb1af4c',linkedOrderId:'s291'},
+  {sku:'TREATS_NOVLQUAIL_001',qty:2950,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'fc2093d0-3c28-4568-b505-ab56e2c1493d',linkedOrderId:'s292'},
+  {sku:'TREATS_DUCK_007_flat',qty:65,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'febb2da6-3fa4-4711-b7a0-9eb7d5b83846',linkedOrderId:'s286'},
+  {sku:'TREATS_FRVG_007',qty:2000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'df16829a-67ed-4728-98c3-da2ca64f0621',linkedOrderId:'s287'},
+  {sku:'TREATS_BEEF_005',qty:282,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'92c1870c-301a-4098-9c1f-5d065199d9f6',linkedOrderId:'s288'},
+  {sku:'TREATS_NOVLVENI_001',qty:2500,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'097685e3-71b2-4cd7-8f56-cfe1154a3e0c',linkedOrderId:'s285'},
+  {sku:'TREATS_SEAF_010',qty:60,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'ee533b8c-2d06-45b4-b6c0-c11da39a7f73',linkedOrderId:'s280'},
+  {sku:'TREATS_BEEF_010_jumbo',qty:10,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'7ca1a7aa-1180-4b0a-9ec8-b1c39a80b287',linkedOrderId:'s281'},
+  {sku:'TREATS_FRVG_002',qty:4000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'4735b486-992b-4960-9f59-70e7536c57f7',linkedOrderId:'s250'},
+  {sku:'TREATS_FRVG_005',qty:4000,date:'2026-12-23',time:new Date(2026,11,23).getTime(),uuid:'4ab383f6-2a59-4479-b949-b3013a968e04',linkedOrderId:'s251'}
 ];
 let prdLogs=[
   {sku:'TREATS_KANG_001',qty:4600,date:'2026-05-12',time:new Date('2026-05-12').getTime(),uuid:'seed-prd-12may-kang001'},
@@ -1089,6 +1118,26 @@ function addBundleComponentSale(sku,qtyPerBundle,bundles,dt,bundleSku,slot){
     forecastG:qtyPerBundle,forecastBuffered:total,buffer:0,rawSku:bundleSku,
     bundle:true,bundleSku,slot
   });
+}
+
+function applySushiBundleSale(bundleSku,bundles,dt){
+  if(!bundles||!Object.hasOwn(SUSHI_BUNDLE_RECIPES,bundleSku))return;
+  bundleSalesCount[bundleSku]=(bundleSalesCount[bundleSku]||0)+bundles;
+  SUSHI_BUNDLE_RECIPES[bundleSku].forEach((sku,i)=>addBundleComponentSale(sku,1,bundles,dt,bundleSku,i+1));
+}
+
+// A mixed date can include legitimate single sales, so no content-based deduplication.
+// Upstream must provide either a parent row or its expanded component rows per sale.
+function sushiBundleAudit(){
+  const bundleDays=new Set(),directDays=new Set();
+  for(const sku of [...PERMANENT_SUSHI_SKUS,...SUSHI_ACCESSORY_SKUS]){
+    for(const [dk,rows] of Object.entries(rawSalesByDay[sku]||{})){
+      if(rows.some(r=>r.bundle&&Object.hasOwn(SUSHI_BUNDLE_RECIPES,r.bundleSku)))bundleDays.add(dk);
+      if(rows.some(r=>r.finishedGood))directDays.add(dk);
+    }
+  }
+  const bundles=Object.keys(SUSHI_BUNDLE_RECIPES).reduce((n,sku)=>n+(bundleSalesCount[sku]||0),0);
+  return {bundles,mixedDays:[...bundleDays].filter(d=>directDays.has(d)).sort()};
 }
 
 function applyAdventSale(bundles,dt){
@@ -1426,51 +1475,28 @@ function measureUplifts(sku,dayData){ if(!SALE_CALENDAR.length)return [];
   return ups;
 }
 
-async function init(fromDate,toDate){
-  if(fromDate===undefined||toDate===undefined){const range=getDateRangeFromPicker();fromDate=range.from;toDate=range.to}
-  setSync('loading','fetching...');
-  document.getElementById('ordersContent').innerHTML='<div class="loading"><div class="spinner"></div>connecting to google sheet...</div>';
-  salesByDay={};forecastSalesByDay={};rawSalesByDay={};bundleUnresolvedByDay={};bundleSalesCount={};latestDate=null;dataLoaded=false;
-  try{
-    const params=new URLSearchParams();
-    if(fromDate)params.set('date_from',fromDate);
-    if(toDate)params.set('date_to',toDate);
-    params.set('_',Date.now());
-    const r=await fetch(WEBAPP+'?'+params,{cache:'no-store'});
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    const data=await r.json();
-    if(!data.success)throw new Error(data.error||'script error');
-
-    // DEBUG: log what dates we actually received
-    const datesReceived=new Set();
-    let skippedSunday=0,skippedInvalid=0,processed=0;
-    for(const row of data.rows){
-      const dt=parseDMY(row[0]);
-      if(!dt){skippedInvalid++;continue;}
-      datesReceived.add(row[0]);
-      if(dt.getDay()===0)skippedSunday++;
-    }
-    console.log('[DASHBOARD DEBUG]');
-    console.log('  Total rows in JSON:',data.rows.length);
-    console.log('  Unique dates received:',[...datesReceived].sort());
-    console.log('  Rows that would be skipped (Sunday):',skippedSunday);
-    console.log('  Rows with invalid dates:',skippedInvalid);
-
-    // Note: we deliberately do NOT dedupe by row content — two customers can legitimately
-    // buy the same SKU/qty on the same day. Only the underlying tab structure must be unique.
-    // The Apps Script reads each tab only once, so duplicates would only occur if a tab
-    // is listed twice in TabIndex — which we cannot detect from row content alone.
-
-    for(const row of data.rows){
+function ingestSalesRows(rows){
+    for(const row of rows){
       const dt=parseDMY(row[0]);
       if(!dt||dt.getDay()===0)continue;
       const rawSku=String(row[1]).trim();
       const g=parseFloat(row[2])||0,p=parseFloat(row[3])||0;
       if(!rawSku||p===0)continue;
 
-      // Permanent sushi line: each sales-row quantity is one finished sushi piece.
-      // Do not require a grams-per-pack value and do not decompose into ingredients.
-      if(PERMANENT_SUSHI_SKUS.has(rawSku)){
+      // Expand only explicitly reported parent codes; existing expanded component rows
+      // are already exact piece counts, and never undergo a second expansion.
+      if(Object.hasOwn(SUSHI_BUNDLE_RECIPES,rawSku)){
+        applySushiBundleSale(rawSku,p,dt);
+        if(!latestDate||dt>latestDate)latestDate=dt;
+        continue;
+      }
+      if(rawSku.startsWith('TREATS_SUSHIBUNDLE_')){
+        console.warn('[SUSHI BUNDLE] unmapped code:',rawSku);
+        continue;
+      }
+
+      // Finished sushi, gift box and seasonal bandanas are piece-count SKUs.
+      if(PERMANENT_SUSHI_SKUS.has(rawSku)||SUSHI_ACCESSORY_SKUS.includes(rawSku)){
         const sku=rawSku,dk=dKey(dt),total=p;
         if(!salesByDay[sku])salesByDay[sku]={};
         if(!forecastSalesByDay[sku])forecastSalesByDay[sku]={};
@@ -1515,6 +1541,44 @@ async function init(fromDate,toDate){
       rawSalesByDay[sku][dk].push({g,p,raw:rawTotal,buffered:total,forecastG,forecastBuffered:forecastTotal,buffer,rawSku});
       if(!latestDate||dt>latestDate)latestDate=dt;
     }
+}
+
+async function init(fromDate,toDate){
+  if(fromDate===undefined||toDate===undefined){const range=getDateRangeFromPicker();fromDate=range.from;toDate=range.to}
+  setSync('loading','fetching...');
+  document.getElementById('ordersContent').innerHTML='<div class="loading"><div class="spinner"></div>connecting to google sheet...</div>';
+  salesByDay={};forecastSalesByDay={};rawSalesByDay={};bundleUnresolvedByDay={};bundleSalesCount={};latestDate=null;dataLoaded=false;
+  try{
+    const params=new URLSearchParams();
+    if(fromDate)params.set('date_from',fromDate);
+    if(toDate)params.set('date_to',toDate);
+    params.set('_',Date.now());
+    const r=await fetch(WEBAPP+'?'+params,{cache:'no-store'});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const data=await r.json();
+    if(!data.success)throw new Error(data.error||'script error');
+
+    // DEBUG: log what dates we actually received
+    const datesReceived=new Set();
+    let skippedSunday=0,skippedInvalid=0,processed=0;
+    for(const row of data.rows){
+      const dt=parseDMY(row[0]);
+      if(!dt){skippedInvalid++;continue;}
+      datesReceived.add(row[0]);
+      if(dt.getDay()===0)skippedSunday++;
+    }
+    console.log('[DASHBOARD DEBUG]');
+    console.log('  Total rows in JSON:',data.rows.length);
+    console.log('  Unique dates received:',[...datesReceived].sort());
+    console.log('  Rows that would be skipped (Sunday):',skippedSunday);
+    console.log('  Rows with invalid dates:',skippedInvalid);
+
+    // Note: we deliberately do NOT dedupe by row content — two customers can legitimately
+    // buy the same SKU/qty on the same day. Only the underlying tab structure must be unique.
+    // The Apps Script reads each tab only once, so duplicates would only occur if a tab
+    // is listed twice in TabIndex — which we cannot detect from row content alone.
+
+    ingestSalesRows(data.rows);
 
     dataLoaded=true;
 
@@ -2837,6 +2901,8 @@ function overdueInboundTag(sku){
 
 // Standalone finished goods. Keep separate from ingredient demand and supplier routes.
 const SUSHI_PIECES=Object.keys(SUSHI_OPENING_STOCK);
+const SUSHI_FINISHED_STOCK_SKUS=[...SUSHI_PIECES,...SUSHI_ACCESSORY_SKUS];
+for(const sku of SUSHI_ACCESSORY_SKUS)UOM[sku]='pcs';
 for(const sku of SUSHI_PIECES){
   NEW_LISTING_SKUS.add(sku);
   LAUNCH_START[sku]='2026-12-09';
@@ -2848,8 +2914,8 @@ for(const sku of SUSHI_PIECES) EXTRA_LEAD.add(sku);
 // Sushi only: default post-festive rate is 50% of December organic demand.
 let sushiJanPct=50;
 // 21 Dec 2026: independent full-range and constrained-availability forecasts.
-// The sales source already expands preset sets into finished sushi and box rows.
-// The bundle recipes here are ONLY for availability/rate estimates, never deductions.
+// The shared five-piece recipes also drive availability/rate estimates. The ingestion
+// layer supports both pre-expanded component rows and explicitly reported parent codes.
 const SUSHI_MIX_START='2026-12-09';
 const SUSHI_FIRST_OOS='2026-12-17';
 const SUSHI_CONFIRMED_OOS={
@@ -2857,10 +2923,7 @@ const SUSHI_CONFIRMED_OOS={
   TREATS_SUSHI_009:'2026-12-19'  // Surf Clam
 };
 const SUSHI_REFERENCE_DAYS=['2026-12-09','2026-12-10','2026-12-11','2026-12-12','2026-12-14','2026-12-15','2026-12-16'];
-const SUSHI_BUNDLES=[
-  [6,2,4,1,3],[6,2,4,3,7],[6,2,4,1,7],[6,2,1,3,8],[6,2,4,7,8],
-  [6,4,1,5,9],[6,3,7,8,5],[6,4,1,8,9],[6,1,3,8,5],[2,3,8,5,9]
-].map(a=>a.map(n=>'TREATS_SUSHI_'+String(n).padStart(3,'0')));
+
 const SUSHI_BOXED_SHARE=0.889; // 98 five-piece boxes / 551 component pieces, 9–16 Dec; approximate
 const SUSHI_STATE_MIN_DAYS=3;
 const sushiDayFromKey=k=>new Date(...k.split('-').map((v,i)=>Number(v)-(i===1?1:0)));
@@ -4900,18 +4963,19 @@ function renderInventory(){
   let sushiH='';
   if(!fSrc){
     const lq=q.toLowerCase();
-    const sushiRows=Object.keys(SUSHI_OPENING_STOCK).filter(sku=>!q||sku.toLowerCase().includes(lq)||(NM[sku]||'').toLowerCase().includes(lq));
+    const sushiRows=SUSHI_FINISHED_STOCK_SKUS.filter(sku=>!q||sku.toLowerCase().includes(lq)||(NM[sku]||'').toLowerCase().includes(lq));
     if(sushiRows.length){
-      const entries=sushiRows.map(sku=>({sku,...sushiLedger(sku)})).sort((a,b)=>a.currentStock-b.currentStock);
-      const total=key=>entries.reduce((n,row)=>n+row[key],0);
-      const currentTotal=total('currentStock');
+      const entries=sushiRows.map(sku=>({sku,...sushiLedger(sku)})).sort((a,b)=>Number(SUSHI_ACCESSORY_SKUS.includes(a.sku))-Number(SUSHI_ACCESSORY_SKUS.includes(b.sku))||a.currentStock-b.currentStock);
+      const currentTotal=entries.filter(row=>SUSHI_PIECES.includes(row.sku)).reduce((n,row)=>n+row.currentStock,0);
+      const audit=sushiBundleAudit();
       sushiH=`<div class="sec"><div class="sec-title">Sushi finished-goods stock <span class="count">${currentTotal} pcs current</span></div><div class="tw"><table><thead><tr><th>sushi SKU</th><th>opening / stocktake</th><th>received</th><th>production / adj.</th><th>PR / ambassador</th><th>sold since baseline</th><th>current</th></tr></thead><tbody>`;
       entries.forEach(row=>{
         const {sku,stocktake,anchorKey,baseStock,received,produced,adjustment,pr,soldSince,currentStock}=row;
-        const label=stocktake?`<span class="sn">stocktake ${anchorKey}</span>`:'<span class="sn">launch opening</span>';
-        sushiH+=`<tr><td><span style="font-weight:500">${nm(sku)}</span><span class="sn">${sku}</span></td><td style="font-family:var(--mono)">${fmt(baseStock)}${label}</td><td>${fmt(received)}</td><td>${fmt(produced+adjustment)}</td><td class="n-dim" style="font-family:var(--mono)">${pr?'-'+fmt(pr):'—'}</td><td class="n-dim" style="font-family:var(--mono)">-${fmt(soldSince)}</td><td style="font-family:var(--mono);font-weight:600">${fmt(currentStock)}</td></tr>`;
+        const needsCount=SUSHI_ACCESSORY_SKUS.includes(sku)&&!stocktake;
+        const label=stocktake?`<span class="sn">stocktake ${anchorKey}</span>`:needsCount?'<span class="sn">opening unknown</span>':'<span class="sn">launch opening</span>';
+        sushiH+=`<tr><td><span style="font-weight:500">${nm(sku)}</span><span class="sn">${sku}</span></td><td style="font-family:var(--mono)">${needsCount?'—':fmt(baseStock)}${label}</td><td>${fmt(received)}</td><td>${fmt(produced+adjustment)}</td><td class="n-dim" style="font-family:var(--mono)">${pr?'-'+fmt(pr):'—'}</td><td class="n-dim" style="font-family:var(--mono)">-${fmt(soldSince)}</td><td style="font-family:var(--mono);font-weight:600">${needsCount?'<span style="color:var(--yellow)">count needed</span>':fmt(currentStock)}</td></tr>`;
       });
-      sushiH+=`</tbody></table></div><div class="note">Latest physical count = start-of-day stock. Counts replace the launch opening and prior movements, including historical PR; same-day receipts, production and sales still apply. Rows without a count retain their original launch baseline. Historical PR audit: ${sushiRows.reduce((n,sku)=>n+sushiPrDeduction(sku),0)} pcs · Xiao Qian all 9 variants + 1 extra EBI (10 total). Order <strong>${SUSHI_REFERENCE_ORDER.orderId}</strong> is not hard-deducted; live sales handle it once. PR bandanas: Cream ${sushiBandanaPrUsage('BANDANA03_XMASCREAM')} · Wine ${sushiBandanaPrUsage('BANDANA04_XMASWINE')}.</div></div>`;
+      sushiH+=`</tbody></table></div><div class="note">Latest physical count = start-of-day stock. Counts replace the launch opening and prior movements, including historical PR; same-day receipts, production and sales still apply. Rows without a count retain their original launch baseline. Historical PR audit: ${sushiRows.reduce((n,sku)=>n+sushiPrDeduction(sku),0)} pcs · Xiao Qian all 9 variants + 1 extra EBI (10 total). Order <strong>${SUSHI_REFERENCE_ORDER.orderId}</strong> is not hard-deducted; live sales handle it once. PR bandanas: Cream ${sushiBandanaPrUsage('BANDANA03_XMASCREAM')} · Wine ${sushiBandanaPrUsage('BANDANA04_XMASWINE')}. Accessory sales are deducted in pieces; supply a physical stocktake to establish their stock baseline. The badge counts the nine edible sushi SKUs only. Raw sushi bundles expanded: ${fmt(audit.bundles)}. ${audit.mixedDays.length?`<strong style="color:var(--yellow)">Mixed parent/component sales dates: ${audit.mixedDays.join(', ')}. The feed must not send both representations of the same sale; order IDs are unavailable for deduplication.</strong>`:'Existing component-only rows are counted once.'}</div></div>`;
     }
   }
 
@@ -5165,9 +5229,9 @@ function populateDropdowns(){
   const all=Object.keys(skuStats).sort((a,b)=>(NM[a]||a).localeCompare(NM[b]||b));
   const china=all.filter(s=>SRC[s]==='CHINA'),inhouse=all.filter(s=>SRC[s]==='INHOUSE');
   const gramsSku=all.filter(s=>UOM[s]==='g');
-  const stocktakeAll=[...new Set([...all,...CUT_CHILD_SKUS,...SUSHI_PIECES])].sort((a,b)=>(NM[a]||a).localeCompare(NM[b]||b));
+  const stocktakeAll=[...new Set([...all,...CUT_CHILD_SKUS,...SUSHI_FINISHED_STOCK_SKUS])].sort((a,b)=>(NM[a]||a).localeCompare(NM[b]||b));
   const fill=(id,list)=>{const el=document.getElementById(id);if(!el)return;el.innerHTML='<option value="">select treat...</option>';list.forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=NM[s]||s;el.appendChild(o);});};
-  fill('rcvSku',china);fill('prdSku',inhouse);fill('seaSku',china);fill('airSku',china.filter(s=>!SEA_ONLY.has(s)));fill('stSku',stocktakeAll);fill('skipSku',all);fill('bufSku',gramsSku);fill('maSku',all);fill('lockSku',all);
+  fill('rcvSku',[...new Set([...china,...SUSHI_FINISHED_STOCK_SKUS])].sort((a,b)=>nm(a).localeCompare(nm(b))));fill('prdSku',inhouse);fill('seaSku',china);fill('airSku',china.filter(s=>!SEA_ONLY.has(s)));fill('stSku',stocktakeAll);fill('skipSku',all);fill('bufSku',gramsSku);fill('maSku',all);fill('lockSku',all);
   const etaEl=document.getElementById('etaOrd');if(etaEl){
     etaEl.innerHTML='<option value="">select pending shipment...</option>';
     const pendingForUpdate=[
@@ -5305,7 +5369,7 @@ function logStocktake(){
   const sku=document.getElementById('stSku').value,qty=parseFloat(document.getElementById('stQty').value);
   if(!sku||isNaN(qty))return;   // NOTE: qty can be negative — only NaN is rejected
   const cutPrev=CUT_VARIANT_TO_PARENT[sku]!==undefined?cutBucketQty(sku):null;
-  const prev=cutPrev!==null?Math.round(cutPrev):SUSHI_PIECES.includes(sku)?Math.round(sushiCurrentStock(sku)):(skuStats[sku]?Math.round(skuStats[sku].currentStock):0);
+  const prev=cutPrev!==null?Math.round(cutPrev):SUSHI_FINISHED_STOCK_SKUS.includes(sku)?(SUSHI_ACCESSORY_SKUS.includes(sku)&&!latestPhysicalStocktake(sku)?qty:Math.round(sushiCurrentStock(sku))):(skuStats[sku]?Math.round(skuStats[sku].currentStock):0);
   const diff=qty-prev;
   const takeUuid=genUuid();
   const discUuid=genUuid();
